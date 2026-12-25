@@ -327,6 +327,16 @@ async function stopRoomProcessByExePath(destExe, skipCompile) {
   }
 }
 
+function isPidAlive(pid) {
+  if (!pid || !Number.isFinite(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
 async function findRunningRoomPid(destExe, skipCompile) {
   if (skipCompile || process.platform !== 'win32' || !destExe) return 0;
   const escaped = path.resolve(destExe).toLowerCase().replace(/'/g, "''");
@@ -423,11 +433,31 @@ export function createWindowsLocalDriver(options = {}) {
     return cachedMt5SourceDir;
   }
 
+  async function refreshRoomLiveness(record) {
+    if (!record || record.stopping || skipCompile) return record;
+    if (record.status === 'RUNNING') {
+      if (isPidAlive(record.pid)) return record;
+      // PID exited (e.g., manual close or LiveUpdate restart) — verify by exact room exe path
+      const livePid = await findRunningRoomPid(record.destExe, skipCompile);
+      if (livePid > 0) {
+        record.pid = livePid;
+        record.status = 'RUNNING';
+      } else {
+        record.pid = 0;
+        record.status = 'STOPPED';
+      }
+    }
+    return record;
+  }
+
   return {
     mode: 'windows-local',
 
     async getFleetStatus() {
-      const list = Array.from(rooms.values()).map((r) => ({
+      const records = Array.from(rooms.values());
+      await Promise.all(records.map((r) => refreshRoomLiveness(r)));
+
+      const list = records.map((r) => ({
         accountKey: r.accountKey,
         role: r.role,
         nodeId,
@@ -458,6 +488,7 @@ export function createWindowsLocalDriver(options = {}) {
     async findContainer(accountKey) {
       const r = rooms.get(String(accountKey).trim());
       if (!r) return null;
+      await refreshRoomLiveness(r);
       return {
         accountKey: r.accountKey,
         role: r.role,

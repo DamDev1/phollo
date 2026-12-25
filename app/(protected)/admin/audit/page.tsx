@@ -156,6 +156,7 @@ export default function AdminAuditPage() {
   const [agentHealthFilter, setAgentHealthFilter] =
     useState<AgentHealthFilter>('ALL');
   const [showFleetNodes, setShowFleetNodes] = useState(true);
+  const [startingNodeKey, setStartingNodeKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -265,6 +266,40 @@ export default function AdminAuditPage() {
       });
     } finally {
       setBootstrapping(false);
+    }
+  };
+
+  const handleStartSingleAgent = async (node: FleetAgentNode) => {
+    const nodeKey = `${node.role}-${node.id}`;
+    setStartingNodeKey(nodeKey);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'START_AGENT',
+          role: node.role,
+          id: node.id,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error || `Failed to start MT5 for ${node.label}`);
+      }
+      setFeedback({
+        type: 'success',
+        text: json.message || `Started MT5 for ${node.label}.`,
+      });
+      await fetchAudit(true);
+    } catch (err: unknown) {
+      setFeedback({
+        type: 'error',
+        text:
+          err instanceof Error ? err.message : `Failed to start MT5 for ${node.label}`,
+      });
+    } finally {
+      setStartingNodeKey(null);
     }
   };
 
@@ -622,71 +657,105 @@ export default function AdminAuditPage() {
                       </p>
                     ) : (
                       <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
-                        {allAgents.map((node) => (
-                          <Link
-                            key={`${node.role}-${node.id}`}
-                            href={
-                              node.role === 'MASTER'
-                                ? `/admin/traders/${node.id}`
-                                : `/admin/copy-traders/${node.userId || node.id}`
-                            }
-                            className="flex items-start justify-between gap-2.5 rounded-2xl border border-[#E7E1D3] bg-white p-3.5 text-xs transition-all hover:border-[#0B5B37]/40"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className={`size-2 shrink-0 rounded-full ${
-                                    node.health === 'ONLINE'
-                                      ? 'bg-[#0B5B37]'
-                                      : node.health === 'ERROR'
-                                        ? 'bg-[#C93B2B]'
-                                        : 'bg-[#B5B0A3]'
-                                  }`}
-                                />
-                                <span className="truncate font-extrabold text-[#111614]">
-                                  {node.label}
-                                </span>
-                                <span
-                                  className={`shrink-0 rounded-full px-2 py-0.5 text-[9.5px] font-bold ${
-                                    node.role === 'MASTER'
-                                      ? 'bg-[#FEF3C7] text-[#92610B]'
-                                      : 'bg-[#E5F4EC] text-[#0B5B37]'
-                                  }`}
-                                >
-                                  {node.role === 'MASTER' ? 'Leader' : 'Copier'}
-                                </span>
-                              </div>
-                              <p className="mt-1 truncate font-mono-nums text-[11px] text-[#5F6862]">
-                                #{node.login} · {node.server}
-                              </p>
-                              <p className="mt-0.5 truncate text-[10.5px] text-[#7A827D]">
-                                {node.connectedTraderName
-                                  ? `Copying ${node.connectedTraderName}`
-                                  : node.subLabel || 'MT5 linked'}
-                              </p>
-                            </div>
+                        {allAgents.map((node) => {
+                          const nodeKey = `${node.role}-${node.id}`;
+                          const isStartingThis = startingNodeKey === nodeKey;
+                          const detailHref =
+                            node.role === 'MASTER'
+                              ? `/admin/traders/${node.id}`
+                              : `/admin/copy-traders/${node.userId || node.id}`;
+                          const showStartBtn = node.health !== 'ONLINE';
 
-                            <div className="shrink-0 text-right font-mono-nums">
-                              <span
-                                className={`block text-[10.5px] font-extrabold ${
-                                  node.health === 'ONLINE'
-                                    ? 'text-[#0B5B37]'
-                                    : node.health === 'ERROR'
-                                      ? 'text-[#C93B2B]'
-                                      : 'text-[#6B726D]'
-                                }`}
-                              >
-                                {node.health}
-                              </span>
-                              <span className="mt-0.5 block text-[10px] text-[#7A827D]">
-                                {formatRelative(node.lastHeartbeatAt, nowMs)}
-                              </span>
-                              <span className="mt-0.5 block text-[10.5px] font-bold text-[#111614]">
-                                ${node.equity.toFixed(0)}
-                              </span>
+                          return (
+                            <div
+                              key={nodeKey}
+                              className={`flex flex-col justify-between gap-2.5 rounded-2xl border bg-white p-3.5 text-xs transition-all ${
+                                node.health === 'ERROR'
+                                  ? 'border-[#F5C6C2]'
+                                  : node.health === 'OFFLINE'
+                                    ? 'border-[#F3D56A]'
+                                    : 'border-[#E7E1D3] hover:border-[#0B5B37]/40'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2.5">
+                                <Link href={detailHref} className="min-w-0 flex-1 group">
+                                  <div className="flex items-center gap-1.5">
+                                    <span
+                                      className={`size-2 shrink-0 rounded-full ${
+                                        node.health === 'ONLINE'
+                                          ? 'bg-[#0B5B37]'
+                                          : node.health === 'ERROR'
+                                            ? 'bg-[#C93B2B]'
+                                            : 'bg-[#D97706]'
+                                      }`}
+                                    />
+                                    <span className="truncate font-extrabold text-[#111614] group-hover:text-[#0B5B37]">
+                                      {node.label}
+                                    </span>
+                                    <span
+                                      className={`shrink-0 rounded-full px-2 py-0.5 text-[9.5px] font-bold ${
+                                        node.role === 'MASTER'
+                                          ? 'bg-[#FEF3C7] text-[#92610B]'
+                                          : 'bg-[#E5F4EC] text-[#0B5B37]'
+                                      }`}
+                                    >
+                                      {node.role === 'MASTER' ? 'Leader' : 'Copier'}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 truncate font-mono-nums text-[11px] text-[#5F6862]">
+                                    #{node.login} · {node.server}
+                                  </p>
+                                  <p className="mt-0.5 truncate text-[10.5px] text-[#7A827D]">
+                                    {node.connectedTraderName
+                                      ? `Copying ${node.connectedTraderName}`
+                                      : node.subLabel || 'MT5 linked'}
+                                  </p>
+                                </Link>
+
+                                <div className="shrink-0 text-right font-mono-nums">
+                                  <span
+                                    className={`block text-[10.5px] font-extrabold ${
+                                      node.health === 'ONLINE'
+                                        ? 'text-[#0B5B37]'
+                                        : node.health === 'ERROR'
+                                          ? 'text-[#C93B2B]'
+                                          : 'text-[#B45309]'
+                                    }`}
+                                  >
+                                    {node.health}
+                                  </span>
+                                  <span className="mt-0.5 block text-[10px] text-[#7A827D]">
+                                    {formatRelative(node.lastHeartbeatAt, nowMs)}
+                                  </span>
+                                  <span className="mt-0.5 block text-[10.5px] font-bold text-[#111614]">
+                                    ${node.equity.toFixed(0)}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {showStartBtn && (
+                                <div className="flex items-center justify-between gap-2 border-t border-[#F1ECE1] pt-2.5">
+                                  <span className="text-[10.5px] font-semibold text-[#7A827D]">
+                                    {node.health === 'ERROR'
+                                      ? 'Terminal errored'
+                                      : 'MT5 closed / stopped'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={isStartingThis || bootstrapping}
+                                    onClick={() => void handleStartSingleAgent(node)}
+                                    className="inline-flex h-7 items-center gap-1 rounded-full bg-[#0B5B37] px-3 text-[11px] font-extrabold text-white transition-colors hover:bg-[#09472B] disabled:opacity-55 cursor-pointer"
+                                  >
+                                    <Play className="size-3 fill-current" />
+                                    <span>
+                                      {isStartingThis ? 'Starting...' : 'Start MT5'}
+                                    </span>
+                                  </button>
+                                </div>
+                              )}
                             </div>
-                          </Link>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>

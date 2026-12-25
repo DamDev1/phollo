@@ -249,8 +249,8 @@ async function handleGET(req: NextRequest) {
         const freshHeartbeat = hbMs > 0 && Date.now() - hbMs <= 3 * 60 * 1000;
         const fleetLiveRunning = fleetEnabled
           ? runningFleetKeys !== null
-            ? runningFleetKeys.has(accountKey) || freshHeartbeat
-            : freshHeartbeat || acc.fleetStatus === 'RUNNING'
+            ? runningFleetKeys.has(accountKey)
+            : freshHeartbeat
           : (acc.status || 'ONLINE') === 'ONLINE';
 
         return {

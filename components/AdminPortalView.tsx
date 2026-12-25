@@ -45,6 +45,14 @@ export default function AdminPortalView() {
   });
   const [refreshing, setRefreshing] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [fleetSummary, setFleetSummary] = useState<{
+    orchestratorReachable: boolean;
+    signalReachable: boolean;
+    online: number;
+    offline: number;
+    errored: number;
+    total: number;
+  } | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -52,9 +60,14 @@ export default function AdminPortalView() {
 
   const fetchAdminOverview = useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/overview');
-      if (res.ok) {
-        const data = await res.json();
+      const [overviewRes, auditRes] = await Promise.all([
+        fetch('/api/admin/overview', { cache: 'no-store' }),
+        fetch('/api/admin/audit?limit=10&pingFleet=1', { cache: 'no-store' }).catch(
+          () => null
+        ),
+      ]);
+      if (overviewRes.ok) {
+        const data = await overviewRes.json();
         if (Array.isArray(data.users)) setUsers(data.users);
         if (Array.isArray(data.payoutRequests))
           setPayoutRequests(data.payoutRequests);
@@ -63,6 +76,20 @@ export default function AdminPortalView() {
         if (Array.isArray(data.strategies))
           setAdminStrategies(data.strategies);
         if (data.settings) setSettings(data.settings);
+      }
+      if (auditRes && auditRes.ok) {
+        const auditData = await auditRes.json().catch(() => null);
+        const fh = auditData?.fleetHealth;
+        if (fh?.counts) {
+          setFleetSummary({
+            orchestratorReachable: Boolean(fh.orchestrator?.reachable),
+            signalReachable: Boolean(fh.signalServer?.reachable),
+            online: Number(fh.counts.online || 0),
+            offline: Number(fh.counts.offline || 0),
+            errored: Number(fh.counts.errored || 0),
+            total: Number(fh.counts.total || 0),
+          });
+        }
       }
     } catch {
       // ignore
@@ -174,6 +201,53 @@ export default function AdminPortalView() {
           </Link>
         </div>
       </div>
+
+      {/* Live MT5 / Fleet Alert Strip when any server is down or any MT5 terminal is offline */}
+      {fleetSummary &&
+        (!fleetSummary.orchestratorReachable ||
+          !fleetSummary.signalReachable ||
+          fleetSummary.offline > 0 ||
+          fleetSummary.errored > 0) && (
+          <div className="flex flex-col justify-between gap-3 rounded-3xl border border-[#F5C6C2] bg-[#FDF1F1] px-5 py-4 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-2xl bg-[#C93B2B] text-white">
+                <AlertCircle className="size-4.5" />
+              </span>
+              <div className="min-w-0 text-xs">
+                <p className="font-display text-sm font-extrabold text-[#111614]">
+                  {!fleetSummary.orchestratorReachable ||
+                  !fleetSummary.signalReachable
+                    ? 'VPS Fleet service unreachable'
+                    : `${fleetSummary.offline + fleetSummary.errored} MT5 ${
+                        fleetSummary.offline + fleetSummary.errored === 1
+                          ? 'terminal needs'
+                          : 'terminals need'
+                      } attention`}
+                </p>
+                <p className="mt-0.5 leading-relaxed text-[#7F231A]">
+                  {!fleetSummary.orchestratorReachable ||
+                  !fleetSummary.signalReachable
+                    ? `Signal Server: ${
+                        fleetSummary.signalReachable ? 'Online' : 'Unreachable'
+                      } · Fleet Orchestrator: ${
+                        fleetSummary.orchestratorReachable
+                          ? 'Online'
+                          : 'Unreachable'
+                      }.`
+                    : `${fleetSummary.online} online · ${fleetSummary.offline} offline · ${fleetSummary.errored} errored out of ${fleetSummary.total} linked MT5 accounts.`}
+                </p>
+              </div>
+            </div>
+
+            <Link
+              href="/admin/audit"
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#C93B2B] px-5 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-[#A82D20]"
+            >
+              <span>Inspect &amp; start MT5</span>
+              <ArrowRight className="size-3.5" />
+            </Link>
+          </div>
+        )}
 
       {/* Forest-Green Revenue Hero Banner */}
       <section className="relative overflow-hidden rounded-[28px] bg-[#0B5B37] p-6 text-white shadow-xs sm:p-7">
