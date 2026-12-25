@@ -85,7 +85,13 @@ function formatRelativeTime(isoDate: string | undefined, nowMs: number): string 
 export default function MyAgentsView() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const { subscriptions, openPositions, cancelSubscription, refreshPositions } = useTrading();
+  const {
+    subscriptions,
+    openPositions,
+    cancelSubscription,
+    resumeSubscription,
+    refreshPositions,
+  } = useTrading();
 
   const { data, isLoading: loading, refetch } = useCopierAccounts();
   const { data: tradeHistory = [] } = useTradeHistory({ enabled: Boolean(user) });
@@ -123,13 +129,37 @@ export default function MyAgentsView() {
   // Pause / Stop Copying modal
   const [pauseTarget, setPauseTarget] = useState<Subscription | null>(null);
 
-  // Self-start MT5 Agent state
+  // Self-start MT5 Agent & Resume Paused Leader state
   const startAgentMutation = useStartCopierAgent();
   const [startingAccountId, setStartingAccountId] = useState<string | null>(null);
+  const [resumingSubId, setResumingSubId] = useState<string | null>(null);
   const [agentActionNotice, setAgentActionNotice] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  const handleResumePausedLeader = async (sub: Subscription) => {
+    setResumingSubId(sub.id);
+    setAgentActionNotice(null);
+    try {
+      const res = await resumeSubscription(sub.id);
+      if (!res.success) {
+        setAgentActionNotice({ type: 'error', text: res.message });
+        if (res.agentRequired) {
+          setRenewTarget(null);
+          setShowAgentModal(true);
+        }
+        return;
+      }
+      setAgentActionNotice({
+        type: 'success',
+        text: res.message || `Resumed copying ${sub.traderName} for free!`,
+      });
+      await refetch();
+    } finally {
+      setResumingSubId(null);
+    }
+  };
 
   const handleStartAgent = async (accountId: string) => {
     setStartingAccountId(accountId);
@@ -177,6 +207,16 @@ export default function MyAgentsView() {
     () => subscriptions.filter((s) => s.status === 'ACTIVE'),
     [subscriptions]
   );
+  const pausedSubs = useMemo(
+    () =>
+      subscriptions.filter((s) => {
+        if (s.status !== 'PAUSED') return false;
+        const expMs = Date.parse(s.expiryDate || '');
+        return Number.isFinite(expMs) && expMs > nowMs;
+      }),
+    [subscriptions, nowMs]
+  );
+  const hasOpenAgentSlot = maxAllowed > activeSubs.length;
 
   // Pair each active slot with an active subscription / MT5 account / SyncAgent license
   interface AgentSlot {
@@ -851,6 +891,98 @@ export default function MyAgentsView() {
                 );
               })}
             </div>
+          )}
+
+          {/* Paused Leaders with Paid Time Left — Resume for $0 */}
+          {pausedSubs.length > 0 && (
+            <section className="mt-6 rounded-3xl border border-[#E7E1D3] bg-white p-5 shadow-xs sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1ECE1] pb-4">
+                <div>
+                  <h2 className="font-display text-base font-extrabold text-[#111614] sm:text-lg">
+                    Paused leaders ({pausedSubs.length})
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#6B726D]">
+                    Already paid for this month — reconnect anytime for $0 before expiry.
+                  </p>
+                </div>
+                {!hasOpenAgentSlot && (
+                  <span className="rounded-full bg-[#FEF3C7] px-3 py-1 text-[11px] font-bold text-[#92610B]">
+                    All agents busy · Pause one or get another agent
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                {pausedSubs.map((sub) => {
+                  const expMs = Date.parse(sub.expiryDate || '');
+                  const daysLeft = Number.isFinite(expMs)
+                    ? Math.max(1, Math.ceil((expMs - nowMs) / (24 * 60 * 60 * 1000)))
+                    : 0;
+                  const isResumingThis = resumingSubId === sub.id;
+
+                  return (
+                    <div
+                      key={sub.id}
+                      className="flex flex-col justify-between gap-3 rounded-2xl border border-[#EAE4D7] bg-[#FAF7F0] p-4 sm:flex-row sm:items-center"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#0B5B37]/12 text-xs font-extrabold text-[#0B5B37]">
+                          {getInitials(sub.traderName)}
+                        </div>
+                        <div className="min-w-0">
+                          <Link
+                            href={`/dashboard/traders/${sub.strategyId}`}
+                            className="block truncate text-sm font-extrabold text-[#111614] hover:text-[#0B5B37]"
+                          >
+                            {sub.traderName}
+                          </Link>
+                          <p className="truncate text-[11.5px] text-[#6B726D]">
+                            {sub.strategyTitle} · MT5 #{sub.mt5Login}
+                          </p>
+                          <p className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#E8F4ED] px-2.5 py-0.5 font-mono-nums text-[10.5px] font-bold text-[#0B5B37]">
+                            <span>Paid until {formatShortDate(sub.expiryDate)}</span>
+                            <span>·</span>
+                            <span>
+                              {daysLeft} {daysLeft === 1 ? 'day' : 'days'} left
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        {hasOpenAgentSlot ? (
+                          <motion.button
+                            type="button"
+                            whileTap={!isResumingThis ? { scale: 0.97 } : undefined}
+                            disabled={isResumingThis}
+                            onClick={() => void handleResumePausedLeader(sub)}
+                            className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[#0B5B37] px-4 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-[#09472B] disabled:opacity-60 sm:w-auto cursor-pointer"
+                          >
+                            <Play className="size-3.5 fill-current" />
+                            <span>
+                              {isResumingThis ? 'Resuming...' : 'Resume · Free'}
+                            </span>
+                          </motion.button>
+                        ) : (
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.97 }}
+                            onClick={() => {
+                              setRenewTarget(null);
+                              setShowAgentModal(true);
+                            }}
+                            className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[#F7C948] px-4 text-xs font-extrabold text-[#111614] shadow-xs transition-colors hover:bg-[#EFC03B] sm:w-auto cursor-pointer"
+                          >
+                            <Bot className="size-3.5" />
+                            <span>Get agent to resume</span>
+                          </motion.button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           )}
 
           {/* Expired Licenses Renewal Strip (only if any expired licenses exist) */}

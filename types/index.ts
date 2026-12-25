@@ -207,9 +207,10 @@ export interface Subscription {
   monthlyPrice: number;
   platformFee: number; // 10-20%
   traderPayout: number; // 80-90%
-  status: 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'REFUNDED';
+  status: 'ACTIVE' | 'PAUSED' | 'EXPIRED' | 'CANCELLED' | 'REFUNDED';
   escrowStatus?: EscrowStatus;
   cycleNetProfit?: number;
+  pausedAt?: string;
   refundedAt?: string;
   refundReason?: string;
   startDate: string;

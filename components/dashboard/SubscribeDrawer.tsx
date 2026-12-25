@@ -61,7 +61,8 @@ export default function SubscribeDrawer({
   );
 
   const { user } = useAuth();
-  const { subscribeToStrategy, walletBalance, subscriptions } = useTrading();
+  const { subscribeToStrategy, resumeSubscription, walletBalance, subscriptions } =
+    useTrading();
 
   // Wizard Step State: 1 = Wallet Checkout, 2 = MT5 Logins & Risk Controls
   const [step, setStep] = useState<1 | 2>(1);
@@ -127,10 +128,14 @@ export default function SubscribeDrawer({
   const canAddNewAccount = openAgentSlots > 0;
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [maxCopiersPerTrader, setMaxCopiersPerTrader] = useState<number>(5);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
+    queueMicrotask(() => {
+      if (active) setNowMs(Date.now());
+    });
     fetch('/api/platform-settings')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -182,10 +187,30 @@ export default function SubscribeDrawer({
 
   if (!mounted || !strategy) return null;
 
+  const resumablePausedSub =
+    subscriptions
+      .filter((s) => {
+        if (s.strategyId !== strategy.id || s.status !== 'PAUSED') return false;
+        const expMs = Date.parse(s.expiryDate || '');
+        return Number.isFinite(expMs) && expMs > nowMs;
+      })
+      .sort((a, b) => Date.parse(b.expiryDate || '') - Date.parse(a.expiryDate || ''))[0] ||
+    null;
+
+  const resumableExpiryLabel = resumablePausedSub?.expiryDate
+    ? new Date(resumablePausedSub.expiryDate).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+      })
+    : '';
+  const effectiveDueNow = resumablePausedSub ? 0 : strategy.monthlyPrice;
+
   const safeBalance = Number.isFinite(walletBalance) ? walletBalance : 0;
   const isFullCapacity = (strategy.subscribersCount || 0) >= maxCopiersPerTrader;
-  const hasEnoughWalletBalance = safeBalance >= strategy.monthlyPrice;
-  const deficit = Math.max(0, strategy.monthlyPrice - safeBalance);
+  const hasEnoughWalletBalance = resumablePausedSub
+    ? true
+    : safeBalance >= strategy.monthlyPrice;
+  const deficit = Math.max(0, effectiveDueNow - safeBalance);
   const isSameStrategyOnSelectedMt5 = Boolean(
     login.trim() &&
       server.trim() &&
@@ -203,6 +228,43 @@ export default function SubscribeDrawer({
     setSelectedAccountId('');
     setErrorMsg('');
     onClose();
+  };
+
+  // One-click free resume when user has an unexpired PAUSED pass for this leader
+  const handleQuickFreeResume = async () => {
+    if (!resumablePausedSub) return;
+    if (accountsLoading || maxAgents === 0 || openAgentSlots <= 0) {
+      setErrorMsg(
+        maxAgents === 0
+          ? `You need an active Sync Agent ($${agentPrice.toFixed(2)}/month) before resuming.`
+          : `All ${maxAgents} Sync ${maxAgents === 1 ? 'Agent is' : 'Agents are'} currently copying another leader. Pause an active leader first or buy another Sync Agent ($${agentPrice.toFixed(2)}/month).`
+      );
+      return;
+    }
+    setErrorMsg('');
+    setLinking(true);
+    try {
+      const res = await resumeSubscription(resumablePausedSub.id);
+      if (!res.success) {
+        setLinking(false);
+        setErrorMsg(res.message);
+        if (res.agentRequired) setIsBuyAgentOpen(true);
+        return;
+      }
+      setLinking(false);
+      setSuccess(true);
+      setTimeout(() => {
+        setSuccess(false);
+        setStep(1);
+        setSelectedAccountId('');
+        setErrorMsg('');
+        onClose();
+        onSuccess?.();
+      }, 1600);
+    } catch (err: unknown) {
+      setLinking(false);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to resume copying.');
+    }
   };
 
   // Step 1: Proceed to MT5 Setup
@@ -516,6 +578,40 @@ export default function SubscribeDrawer({
                           </div>
                         )}
 
+                        {/* Free Resume Banner if copier already paid for this month */}
+                        {resumablePausedSub && (
+                          <div className="space-y-3 rounded-2xl border border-[#BFE3CE] bg-[#E8F4ED] p-4">
+                            <div className="flex items-start gap-2.5">
+                              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[#0B5B37]" />
+                              <div className="min-w-0 text-[#0B5B37]">
+                                <p className="font-extrabold text-[#111614]">
+                                  Already paid until {resumableExpiryLabel} — Resume for $0
+                                </p>
+                                <p className="mt-0.5 text-[11.5px] leading-relaxed text-[#2D503F]">
+                                  You paused {strategy.traderName} earlier this month. Reconnect right now on MT5 #{resumablePausedSub.mt5Login} without paying again.
+                                </p>
+                              </div>
+                            </div>
+
+                            {openAgentSlots > 0 && !isFullCapacity && (
+                              <motion.button
+                                type="button"
+                                whileTap={!linking ? { scale: 0.98 } : undefined}
+                                disabled={linking}
+                                onClick={() => void handleQuickFreeResume()}
+                                className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#0B5B37] px-5 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-[#09472B] disabled:opacity-60 cursor-pointer"
+                              >
+                                <span>
+                                  {linking
+                                    ? 'Resuming...'
+                                    : `Resume copying ${strategy.traderName} · $0.00`}
+                                </span>
+                                <ArrowRight className="size-3.5" />
+                              </motion.button>
+                            )}
+                          </div>
+                        )}
+
                         {/* Order Summary Card */}
                         <div className="space-y-3 rounded-2xl border border-[#E7E1D3] bg-white p-4">
                           <div className="flex items-center justify-between border-b border-[#F1ECE1] pb-2.5">
@@ -535,16 +631,18 @@ export default function SubscribeDrawer({
                           <div className="flex items-center justify-between border-b border-[#F1ECE1] pb-2.5">
                             <span className="text-[#6B726D]">Billing cycle</span>
                             <span className="font-mono-nums font-semibold text-[#111614]">
-                              30 days
+                              {resumablePausedSub
+                                ? `Paid until ${resumableExpiryLabel}`
+                                : '30 days'}
                             </span>
                           </div>
 
                           <div className="flex items-center justify-between pt-0.5">
                             <span className="font-extrabold text-[#111614]">
-                              Monthly fee
+                              {resumablePausedSub ? 'Due now' : 'Monthly fee'}
                             </span>
                             <span className="font-display font-mono-nums text-2xl font-extrabold text-[#0B5B37]">
-                              ${strategy.monthlyPrice.toFixed(2)}
+                              ${effectiveDueNow.toFixed(2)}
                             </span>
                           </div>
                         </div>
@@ -584,13 +682,13 @@ export default function SubscribeDrawer({
                               <div className="flex items-center justify-between text-[#5F6862]">
                                 <span>Deducted now</span>
                                 <span className="font-mono-nums font-bold text-[#111614]">
-                                  -${strategy.monthlyPrice.toFixed(2)}
+                                  -${effectiveDueNow.toFixed(2)}
                                 </span>
                               </div>
                               <div className="flex items-center justify-between text-[#5F6862]">
                                 <span>Remaining balance</span>
                                 <span className="font-mono-nums font-extrabold text-[#0B5B37]">
-                                  ${(safeBalance - strategy.monthlyPrice).toFixed(2)}
+                                  ${(safeBalance - effectiveDueNow).toFixed(2)}
                                 </span>
                               </div>
                             </div>

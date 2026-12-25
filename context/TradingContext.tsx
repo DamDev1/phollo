@@ -24,6 +24,23 @@ export interface CancelSubscriptionOptions {
   closeOpenPositions: boolean;
 }
 
+export interface ResumeSubscriptionOptions {
+  copierAccountId?: string;
+  lotSizingMode?: 'PROPORTIONAL' | 'FIXED';
+  lotSize?: number;
+  lotMultiplier?: number;
+  emergencyStopEquity?: number;
+  maxOpenTrades?: number;
+}
+
+export interface ResumeSubscriptionResult {
+  success: boolean;
+  message: string;
+  agentRequired?: boolean;
+  agentPrice?: number;
+  expired?: boolean;
+}
+
 interface TradingContextType {
   strategies: TraderStrategy[];
   subscriptions: Subscription[];
@@ -115,6 +132,10 @@ interface TradingContextType {
     subscriptionId: string,
     options?: CancelSubscriptionOptions
   ) => Promise<void>;
+  resumeSubscription: (
+    subscriptionId: string,
+    options?: ResumeSubscriptionOptions
+  ) => Promise<ResumeSubscriptionResult>;
   closePosition: (positionId: string) => Promise<void>;
   panicLiquidateAll: () => Promise<void>;
 
@@ -777,7 +798,7 @@ export function TradingProvider({ children }: { children: React.ReactNode }) {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          status: 'CANCELLED',
+          status: 'PAUSED',
           closeOpenPositions: options.closeOpenPositions,
         }),
       });
@@ -786,13 +807,16 @@ export function TradingProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) {
         setAlert({
           type: 'error',
-          message: data.error || 'Failed to cancel subscription.',
+          message: data.error || 'Failed to pause subscription.',
         });
         return;
       }
 
+      const nextStatus: Subscription['status'] =
+        data.subscription?.status === 'PAUSED' ? 'PAUSED' : 'CANCELLED';
+
       queryClient.setQueryData<Subscription[]>(queryKeys.subscriptions.list(), (old = []) =>
-        old.map((s) => (s.id === targetSub.id ? { ...s, status: 'CANCELLED' as const } : s))
+        old.map((s) => (s.id === targetSub.id ? { ...s, status: nextStatus } : s))
       );
       queryClient.invalidateQueries({ queryKey: queryKeys.subscriptions.list() });
       queryClient.invalidateQueries({ queryKey: queryKeys.strategies.all });
@@ -803,13 +827,62 @@ export function TradingProvider({ children }: { children: React.ReactNode }) {
         type: 'warning',
         message:
           data.message ||
-          `Subscription for "${targetSub.strategyTitle}" cancelled. New master trades will no longer be copied.`,
+          `Paused copying "${targetSub.strategyTitle}". You can resume for free anytime before your paid month expires.`,
       });
     } catch {
       setAlert({
         type: 'error',
-        message: 'Network error while cancelling subscription.',
+        message: 'Network error while pausing subscription.',
       });
+    }
+  };
+
+  const resumeSubscription = async (
+    subscriptionId: string,
+    options: ResumeSubscriptionOptions = {}
+  ): Promise<ResumeSubscriptionResult> => {
+    const targetSub = subscriptions.find((s) => s.id === subscriptionId);
+    try {
+      const res = await fetch(`/api/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'ACTIVE',
+          action: 'RESUME',
+          ...options,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        const msg = data.error || 'Failed to resume copying.';
+        setAlert({ type: 'error', message: msg });
+        return {
+          success: false,
+          message: msg,
+          agentRequired: Boolean(data.agentRequired),
+          agentPrice: typeof data.agentPrice === 'number' ? data.agentPrice : undefined,
+          expired: Boolean(data.expired),
+        };
+      }
+
+      queryClient.setQueryData<Subscription[]>(queryKeys.subscriptions.list(), (old = []) =>
+        old.map((s) => (s.id === subscriptionId ? { ...s, status: 'ACTIVE' as const } : s))
+      );
+      queryClient.invalidateQueries({ queryKey: queryKeys.subscriptions.list() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.strategies.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.accounts.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.trades.positions() });
+
+      const msg =
+        data.message ||
+        `Resumed copying "${targetSub?.strategyTitle || 'leader'}" for $0.`;
+      setAlert({ type: 'success', message: msg });
+      return { success: true, message: msg };
+    } catch {
+      const msg = 'Network error while resuming subscription.';
+      setAlert({ type: 'error', message: msg });
+      return { success: false, message: msg };
     }
   };
 
@@ -936,6 +1009,7 @@ export function TradingProvider({ children }: { children: React.ReactNode }) {
     markNotificationRead,
     clearAllNotifications,
     cancelSubscription,
+    resumeSubscription,
     closePosition,
     panicLiquidateAll,
     alert,

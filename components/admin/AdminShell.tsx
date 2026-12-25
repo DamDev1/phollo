@@ -13,6 +13,7 @@ import {
   Settings,
   ShieldCheck,
   Store,
+  TrendingUp,
   Trophy,
   Users,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ const getServerSnapshot = () => false;
 
 const ADMIN_DESKTOP_NAV = [
   { href: '/admin', label: 'Overview', icon: LayoutDashboard },
+  { href: '/admin/revenue', label: 'Revenue', icon: TrendingUp },
   { href: '/admin/traders', label: 'Leaders', icon: ShieldCheck },
   { href: '/admin/payouts', label: 'Payouts', icon: Banknote },
   { href: '/admin/marketplace', label: 'Marketplace', icon: Store },
@@ -195,6 +197,14 @@ export default function AdminShell({
                       </div>
 
                       <div className="py-1">
+                        <Link
+                          href="/admin/revenue"
+                          onClick={() => setMenuOpen(false)}
+                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#2E3632] transition-colors hover:bg-[#FAF7F0] hover:text-[#0B5B37]"
+                        >
+                          <TrendingUp className="size-3.5 text-[#0B5B37]" />
+                          <span>Revenue &amp; Expenses</span>
+                        </Link>
                         <Link
                           href="/admin/payouts"
                           onClick={() => setMenuOpen(false)}

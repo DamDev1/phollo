@@ -205,7 +205,7 @@ export function StopCopyingModal({
                       id="stop-copying-modal-title"
                       className="truncate font-display text-lg font-extrabold tracking-tight text-white sm:text-xl"
                     >
-                      Stop copying {traderName}?
+                      Pause copying {traderName}?
                     </h2>
                     <p className="truncate text-xs text-white/75">
                       MT5 #{selectedSub.mt5Login} · {selectedSub.mt5Server}
@@ -260,7 +260,7 @@ export function StopCopyingModal({
                 </div>
               )}
 
-              {/* Early-Stop Warning Banner (when billing month has not ended) */}
+              {/* Remaining Paid Month Notice (when billing month has not ended) */}
               {isBeforeMonthEnd && expiryDate && (
                 <div className="space-y-2 rounded-2xl border border-[#F3D56A] bg-[#FEF9E3] p-4">
                   <div className="flex items-start gap-2.5">
@@ -269,29 +269,29 @@ export function StopCopyingModal({
                     </span>
                     <div className="min-w-0">
                       <p className="font-extrabold text-[#111614]">
-                        Your month hasn&apos;t ended yet ({daysRemaining}{' '}
-                        {daysRemaining === 1 ? 'day' : 'days'} left)
+                        {daysRemaining}{' '}
+                        {daysRemaining === 1 ? 'day' : 'days'} left in your paid
+                        month
                       </p>
                       <p className="mt-1 text-[11.5px] leading-relaxed text-[#5E521C]">
                         You&apos;re already paid through{' '}
                         <strong className="font-mono-nums text-[#111614]">
                           {formatShortDate(expiryDate)}
                         </strong>
-                        . Stopping now cancels immediately with{' '}
-                        <strong className="text-[#111614]">no refund</strong>,
-                        and if you decide to copy {traderName} again later,
-                        you&apos;ll need to pay{' '}
-                        <strong className="font-mono-nums text-[#111614]">
-                          ${feeAmount.toFixed(2)}/mo
+                        . Pausing stops new trades and frees up your Sync Agent
+                        slot, and you can{' '}
+                        <strong className="text-[#111614]">
+                          reconnect to {traderName} for free ($0)
                         </strong>{' '}
-                        again.
+                        anytime before your month expires (no refund; the 30-day
+                        clock keeps running while paused).
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 border-t border-[#EFE0A2] pt-2 text-[11px] font-semibold text-[#6A5A1B]">
                     <CalendarClock className="size-3.5 shrink-0" />
                     <span>
-                      Current cycle ends {formatShortDate(expiryDate)}
+                      Free resume available until {formatShortDate(expiryDate)} · Renewal (${feeAmount.toFixed(2)}/mo) only after expiry
                     </span>
                   </div>
                 </div>
@@ -304,8 +304,9 @@ export function StopCopyingModal({
                   <strong className="text-[#0B5B37]">
                     Your Sync Agent stays active.
                   </strong>{' '}
-                  Stopping {traderName} unlinks this leader and frees up your
-                  agent slot so you can copy someone else anytime.
+                  Pausing {traderName} frees up this agent slot so you can copy
+                  another leader — or resume {traderName} anytime before your
+                  paid month ends.
                 </p>
               </div>
 
@@ -400,7 +401,7 @@ export function StopCopyingModal({
                   onClick={() => void handleConfirm()}
                   className="h-11 w-full rounded-full bg-[#C93B2B] px-5 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-[#A82D20] disabled:cursor-not-allowed disabled:bg-[#E0A7A0] sm:flex-1 cursor-pointer"
                 >
-                  {isSubmitting ? 'Stopping...' : 'Yes, stop copying'}
+                  {isSubmitting ? 'Pausing...' : 'Yes, pause copying'}
                 </motion.button>
               </div>
             </div>

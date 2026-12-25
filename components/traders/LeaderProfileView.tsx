@@ -15,6 +15,7 @@ import {
   Info,
   MessageSquare,
   PenSquare,
+  Play,
   Square,
   Star,
   TrendingDown,
@@ -72,6 +73,7 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
     subscriptions,
     openPositions,
     cancelSubscription,
+    resumeSubscription,
     alert,
     clearAlert,
   } = useTrading();
@@ -100,6 +102,7 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
   const [isStopModalOpen, setIsStopModalOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isAgentModalOpen, setIsAgentModalOpen] = useState(false);
+  const [resumingPaused, setResumingPaused] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // Reviews modal state
@@ -139,6 +142,27 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
   );
   const isAlreadyCopying = activeSubscriptionsForTrader.length > 0;
   const primaryActiveSub = activeSubscriptionsForTrader[0] || null;
+  const pausedSubForTrader = useMemo(() => {
+    if (!trader || isAlreadyCopying) return null;
+    const match = subscriptions
+      .filter((s) => {
+        if (s.strategyId !== trader.id || s.status !== 'PAUSED') return false;
+        const expMs = Date.parse(s.expiryDate || '');
+        return Number.isFinite(expMs) && expMs > nowMs;
+      })
+      .sort((a, b) => Date.parse(b.expiryDate || '') - Date.parse(a.expiryDate || ''));
+    return match[0] || null;
+  }, [subscriptions, trader, isAlreadyCopying, nowMs]);
+  const hasPausedPass = Boolean(pausedSubForTrader);
+  const pausedExpiryLabel = useMemo(() => {
+    if (!pausedSubForTrader?.expiryDate) return null;
+    const parsed = new Date(pausedSubForTrader.expiryDate);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+    });
+  }, [pausedSubForTrader]);
   const activeExpiryLabel = useMemo(() => {
     if (!primaryActiveSub) return null;
     const raw = primaryActiveSub.expiryDate || primaryActiveSub.startDate;
@@ -183,13 +207,29 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
       ? (reviewsList.reduce((acc, r) => acc + r.rating, 0) / reviewsList.length).toFixed(1)
       : null;
 
-  const handlePrimaryCtaClick = () => {
+  const handlePrimaryCtaClick = async () => {
     if (!isCopier || !trader) return;
     if (isAlreadyCopying) {
       setIsStopModalOpen(true);
       return;
     }
     if (trader.verifiedStatus !== 'VERIFIED') return;
+    if (pausedSubForTrader) {
+      setResumingPaused(true);
+      try {
+        const res = await resumeSubscription(pausedSubForTrader.id);
+        if (res.success) {
+          refetchAccounts();
+        } else if (res.agentRequired) {
+          setIsAgentModalOpen(true);
+        } else if (res.expired) {
+          setIsSubscribeOpen(true);
+        }
+      } finally {
+        setResumingPaused(false);
+      }
+      return;
+    }
     setIsSubscribeOpen(true);
   };
 
@@ -437,15 +477,26 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
                     </div>
                   )}
 
+                  {hasPausedPass && (
+                    <div className="mb-3 flex items-center justify-center">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF3C7] px-3 py-1 text-[11px] font-bold text-[#92610B]">
+                        <span className="size-1.5 rounded-full bg-[#D97706]" />
+                        <span>
+                          Paused · Paid until {pausedExpiryLabel} ($0 to resume)
+                        </span>
+                      </span>
+                    </div>
+                  )}
+
                   <motion.button
                     type="button"
                     whileTap={
-                      isAlreadyCopying || canSubscribeNow
+                      (isAlreadyCopying || canSubscribeNow) && !resumingPaused
                         ? { scale: 0.98 }
                         : undefined
                     }
-                    disabled={!isAlreadyCopying && !canSubscribeNow}
-                    onClick={handlePrimaryCtaClick}
+                    disabled={(!isAlreadyCopying && !canSubscribeNow) || resumingPaused}
+                    onClick={() => void handlePrimaryCtaClick()}
                     className={`flex h-12 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-extrabold shadow-xs transition-colors disabled:cursor-not-allowed cursor-pointer ${
                       isAlreadyCopying
                         ? 'border border-[#F5C6C2] bg-[#FDF1F1] text-[#C93B2B] hover:bg-[#C93B2B] hover:text-white'
@@ -455,7 +506,16 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
                     {isAlreadyCopying ? (
                       <>
                         <Square className="size-3.5 fill-current" />
-                        <span>Stop copying</span>
+                        <span>Pause copying</span>
+                      </>
+                    ) : hasPausedPass ? (
+                      <>
+                        <Play className="size-3.5 fill-current" />
+                        <span>
+                          {resumingPaused
+                            ? 'Resuming...'
+                            : 'Resume copying · Free'}
+                        </span>
                       </>
                     ) : trader.verifiedStatus === 'VERIFIED' ? (
                       <span>Copy {trader.traderName}</span>
@@ -828,14 +888,18 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
                 <h2 className="text-lg font-extrabold text-[#111614]">
                   {isAlreadyCopying
                     ? `You're copying ${trader.traderName}`
-                    : `Ready to copy ${trader.traderName}?`}
+                    : hasPausedPass
+                      ? `Resume copying ${trader.traderName} for free`
+                      : `Ready to copy ${trader.traderName}?`}
                 </h2>
                 <p className="mt-0.5 text-xs text-[#4F5852]">
                   {isAlreadyCopying
                     ? `Active on MT5 #${primaryActiveSub?.mt5Login}${
                         activeExpiryLabel ? ` · Paid through ${activeExpiryLabel}` : ''
-                      }. You can stop copying at any time.`
-                    : 'Your agent will open and close the same trades on your MT5 automatically.'}
+                      }. You can pause anytime and resume free before expiry.`
+                    : hasPausedPass
+                      ? `Already paid through ${pausedExpiryLabel}. Reconnect for $0 using an open Sync Agent slot.`
+                      : 'Your agent will open and close the same trades on your MT5 automatically.'}
                 </p>
               </div>
               <div className="flex items-center gap-2.5">
@@ -854,9 +918,10 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
                   )}
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.97 }}
-                  onClick={handlePrimaryCtaClick}
-                  className={`inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-sm font-extrabold shadow-xs transition-colors cursor-pointer ${
+                  whileTap={!resumingPaused ? { scale: 0.97 } : undefined}
+                  disabled={resumingPaused}
+                  onClick={() => void handlePrimaryCtaClick()}
+                  className={`inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-sm font-extrabold shadow-xs transition-colors disabled:opacity-60 cursor-pointer ${
                     isAlreadyCopying
                       ? 'border border-[#F5C6C2] bg-[#FDF1F1] text-[#C93B2B] hover:bg-[#C93B2B] hover:text-white'
                       : 'bg-[#0B5B37] text-white hover:bg-[#09472B]'
@@ -865,7 +930,14 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
                   {isAlreadyCopying ? (
                     <>
                       <Square className="size-3.5 fill-current" />
-                      <span>Stop copying</span>
+                      <span>Pause copying</span>
+                    </>
+                  ) : hasPausedPass ? (
+                    <>
+                      <Play className="size-3.5 fill-current" />
+                      <span>
+                        {resumingPaused ? 'Resuming...' : 'Resume · Free'}
+                      </span>
                     </>
                   ) : (
                     <span>Copy {trader.traderName}</span>
@@ -886,12 +958,12 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
             <motion.button
               type="button"
               whileTap={
-                isAlreadyCopying || canSubscribeNow
+                (isAlreadyCopying || canSubscribeNow) && !resumingPaused
                   ? { scale: 0.98 }
                   : undefined
               }
-              disabled={!isAlreadyCopying && !canSubscribeNow}
-              onClick={handlePrimaryCtaClick}
+              disabled={(!isAlreadyCopying && !canSubscribeNow) || resumingPaused}
+              onClick={() => void handlePrimaryCtaClick()}
               className={`flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-extrabold shadow-sm transition-colors cursor-pointer ${
                 isAlreadyCopying
                   ? 'bg-[#C93B2B] text-white hover:bg-[#A82D20]'
@@ -901,7 +973,14 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
               {isAlreadyCopying ? (
                 <>
                   <Square className="size-3.5 fill-current" />
-                  <span>Stop copying</span>
+                  <span>Pause copying</span>
+                </>
+              ) : hasPausedPass ? (
+                <>
+                  <Play className="size-3.5 fill-current" />
+                  <span>
+                    {resumingPaused ? 'Resuming...' : 'Resume copying · Free'}
+                  </span>
                 </>
               ) : trader.verifiedStatus === 'VERIFIED' ? (
                 <span>Copy {trader.traderName}</span>
@@ -911,8 +990,10 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
             </motion.button>
             <p className="mt-1.5 text-center text-[11px] text-[#6B726D]">
               {isAlreadyCopying
-                ? `Copying${activeExpiryLabel ? ` · Paid until ${activeExpiryLabel}` : ''} · Sync Agent stays active`
-                : `Uses 1 agent · $${agentPrice} a month · Trading has risk`}
+                ? `Copying${activeExpiryLabel ? ` · Paid until ${activeExpiryLabel}` : ''} · Pause anytime`
+                : hasPausedPass
+                  ? `Already paid until ${pausedExpiryLabel} · $0 to resume`
+                  : `Uses 1 agent · $${agentPrice} a month · Trading has risk`}
             </p>
           </div>
         )}

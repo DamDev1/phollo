@@ -24,9 +24,10 @@ export interface ISubscription extends Document {
   monthlyPrice: number;
   platformFee: number; // 20%
   traderPayout: number; // 80%
-  status: 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'REFUNDED';
+  status: 'ACTIVE' | 'PAUSED' | 'EXPIRED' | 'CANCELLED' | 'REFUNDED';
   escrowStatus?: 'LOCKED' | 'RELEASED_TO_TRADER' | 'REFUNDED_TO_COPIER';
   cycleNetProfit?: number;
+  pausedAt?: Date;
   refundedAt?: Date;
   refundReason?: string;
   cancelledAt?: Date;
@@ -145,7 +146,7 @@ const SubscriptionSchema = new Schema<ISubscription>(
     },
     status: {
       type: String,
-      enum: ['ACTIVE', 'EXPIRED', 'CANCELLED', 'REFUNDED'],
+      enum: ['ACTIVE', 'PAUSED', 'EXPIRED', 'CANCELLED', 'REFUNDED'],
       default: 'ACTIVE',
       index: true,
     },
@@ -157,6 +158,9 @@ const SubscriptionSchema = new Schema<ISubscription>(
     cycleNetProfit: {
       type: Number,
       default: 0,
+    },
+    pausedAt: {
+      type: Date,
     },
     refundedAt: {
       type: Date,

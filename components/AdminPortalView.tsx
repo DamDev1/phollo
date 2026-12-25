@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
+  TrendingUp,
   Users,
   X,
 } from 'lucide-react';
@@ -201,13 +202,23 @@ export default function AdminPortalView() {
             </p>
           </div>
 
-          <Link
-            href="/admin/rules"
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#F7C948] px-5 text-xs font-extrabold text-[#111614] shadow-xs transition-colors hover:bg-[#EFC03B] sm:self-end"
-          >
-            <Settings className="size-3.5" />
-            <span>Edit platform rules</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2 sm:self-end">
+            <Link
+              href="/admin/revenue"
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-white px-5 text-xs font-extrabold text-[#0B5B37] shadow-xs transition-colors hover:bg-[#FAF7F0]"
+            >
+              <TrendingUp className="size-3.5" />
+              <span>Revenue &amp; Expenses</span>
+            </Link>
+
+            <Link
+              href="/admin/rules"
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#F7C948] px-5 text-xs font-extrabold text-[#111614] shadow-xs transition-colors hover:bg-[#EFC03B]"
+            >
+              <Settings className="size-3.5" />
+              <span>Edit platform rules</span>
+            </Link>
+          </div>
         </div>
       </section>
 

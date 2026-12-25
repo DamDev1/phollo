@@ -41,6 +41,13 @@ async function handleGET(req: NextRequest) {
         ? { traderUserId: user.userId }
         : { copierUserId: user.userId };
 
+    const now = new Date();
+    // Auto-expire any PAUSED subscriptions whose 30-day billing cycle has ended
+    await Subscription.updateMany(
+      { ...filter, status: 'PAUSED', expiryDate: { $lte: now } },
+      { $set: { status: 'EXPIRED' } }
+    ).catch(() => null);
+
     const subs = await Subscription.find(filter).sort({ createdAt: -1 }).lean();
 
     // Enrich with latest live balance/equity from CopierAccount
@@ -88,9 +95,13 @@ async function handleGET(req: NextRequest) {
         monthlyPrice: s.monthlyPrice,
         platformFee: s.platformFee,
         traderPayout: s.traderPayout,
-        status: s.status,
+        status:
+          s.status === 'PAUSED' && new Date(s.expiryDate).getTime() <= now.getTime()
+            ? 'EXPIRED'
+            : s.status,
         escrowStatus: s.escrowStatus || 'LOCKED',
         cycleNetProfit: s.cycleNetProfit || 0,
+        pausedAt: s.pausedAt ? new Date(s.pausedAt).toISOString() : undefined,
         refundedAt: s.refundedAt ? new Date(s.refundedAt).toISOString() : undefined,
         refundReason: s.refundReason,
         startDate: s.startDate.toISOString(),
@@ -239,6 +250,15 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
+    // Check if the copier already has an unexpired PAUSED subscription for this strategy.
+    // If so, resume it for $0 instead of charging them again for the same paid month!
+    const existingPausedSub = await Subscription.findOne({
+      copierUserId: user.userId,
+      strategyId: strategy._id,
+      status: 'PAUSED',
+      expiryDate: { $gt: now },
+    }).sort({ expiryDate: -1 });
+
     // STRICT BROKER AUTHENTICATION FOR COPIER:
     // Only real, verified credentials can connect!
     const liveBrokerData = await verifyRealMT5Credentials(
@@ -256,6 +276,162 @@ async function handlePOST(req: NextRequest) {
         },
         { status: 400 }
       );
+    }
+
+    // Encrypt verified copier MT5 password
+    const enc = encryptPassword(String(mt5MasterPassword));
+    const encryptedCreds = {
+      encrypted: enc.encrypted,
+      iv: enc.iv,
+      tag: enc.tag,
+    };
+
+    const copierConnectedBalance = liveBrokerData.balance || 0;
+    const copierConnectedEquity = liveBrokerData.equity || copierConnectedBalance;
+    const fleetAccountKey = buildFleetAccountKey('COPIER', String(mt5Login), String(mt5Server));
+    const resolvedDefaultSymbol =
+      liveBrokerData.defaultSymbol || existingAccount?.defaultSymbol;
+
+    const rawEmergencyStop =
+      emergencyStopEquity !== undefined && emergencyStopEquity !== null && emergencyStopEquity !== ''
+        ? Number(emergencyStopEquity)
+        : undefined;
+    const clampedEmergencyStop =
+      rawEmergencyStop !== undefined && Number.isFinite(rawEmergencyStop) && rawEmergencyStop > 0
+        ? copierConnectedEquity > 0 && rawEmergencyStop >= copierConnectedEquity
+          ? Number((copierConnectedEquity * 0.5).toFixed(2))
+          : rawEmergencyStop
+        : undefined;
+
+    if (existingPausedSub) {
+      const resumedSub = await Subscription.findOneAndUpdate(
+        { _id: existingPausedSub._id, status: 'PAUSED' },
+        {
+          $set: {
+            status: 'ACTIVE',
+            mt5Server: cleanServer,
+            mt5Login: cleanLogin,
+            defaultSymbol: resolvedDefaultSymbol,
+            fleetAccountKey,
+            currentBalance: copierConnectedBalance,
+            currentEquity: copierConnectedEquity,
+            lotSize: lotSize ? Number(lotSize) : existingPausedSub.lotSize || 0.05,
+            lotSizingMode: lotSizingMode || existingPausedSub.lotSizingMode || 'PROPORTIONAL',
+            lotMultiplier: lotMultiplier ? Number(lotMultiplier) : existingPausedSub.lotMultiplier || 1.0,
+            emergencyStopEquity: clampedEmergencyStop,
+            maxOpenTrades: maxOpenTrades ? Number(maxOpenTrades) : existingPausedSub.maxOpenTrades || 3,
+            encryptedPassword: encryptedCreds.encrypted,
+            iv: encryptedCreds.iv,
+            tag: encryptedCreds.tag,
+          },
+          $unset: { pausedAt: '', cancelledAt: '' },
+        },
+        { new: true }
+      );
+
+      if (resumedSub) {
+        const activeSubCount = await Subscription.countDocuments({
+          strategyId: strategy._id,
+          status: 'ACTIVE',
+        });
+        await Strategy.findByIdAndUpdate(strategy._id, {
+          subscribersCount: activeSubCount,
+        });
+
+        const fleetSyncKey = existingAccount?.fleetSyncKey || generateFleetSyncKey();
+        let copierAccountDoc;
+        if (existingAccount) {
+          existingAccount.encryptedPassword = encryptedCreds.encrypted;
+          existingAccount.iv = encryptedCreds.iv;
+          existingAccount.tag = encryptedCreds.tag;
+          existingAccount.fleetSyncKey = fleetSyncKey;
+          if (resolvedDefaultSymbol) existingAccount.defaultSymbol = resolvedDefaultSymbol;
+          existingAccount.connectedStrategyId = strategy._id;
+          existingAccount.connectedStrategyTitle = strategy.strategyTitle;
+          existingAccount.connectedTraderName = strategy.traderName;
+          existingAccount.connectedSubscriptionId = resumedSub._id;
+          existingAccount.status = 'ONLINE';
+          if (liveBrokerData.balance) existingAccount.balance = liveBrokerData.balance;
+          if (liveBrokerData.equity) existingAccount.equity = liveBrokerData.equity;
+          await existingAccount.save();
+          copierAccountDoc = existingAccount;
+        } else {
+          copierAccountDoc = await CopierAccount.create({
+            userId: user.userId,
+            accountName: `Account #${cleanLogin}`,
+            server: cleanServer,
+            login: cleanLogin,
+            defaultSymbol: resolvedDefaultSymbol,
+            encryptedPassword: encryptedCreds.encrypted,
+            iv: encryptedCreds.iv,
+            tag: encryptedCreds.tag,
+            fleetSyncKey,
+            initialBalance: copierConnectedBalance,
+            balance: copierConnectedBalance,
+            equity: copierConnectedEquity,
+            currency: liveBrokerData.currency || 'USD',
+            leverage: liveBrokerData.leverage || 500,
+            connectedStrategyId: strategy._id,
+            connectedStrategyTitle: strategy.strategyTitle,
+            connectedTraderName: strategy.traderName,
+            connectedSubscriptionId: resumedSub._id,
+            status: 'ONLINE',
+          });
+        }
+
+        await syncFleetCopierConfig({
+          accountKey: fleetAccountKey,
+          copierUserId: user.userId,
+          mt5Login: cleanLogin,
+          mt5Server: cleanServer,
+        }).catch(() => null);
+
+        if (isFleetExecutionEnabled()) {
+          const prov = await provisionCopierContainer({
+            copierUserId: user.userId,
+            mt5Login: cleanLogin,
+            mt5Server: cleanServer,
+            mt5MasterPassword: String(mt5MasterPassword),
+            syncKey: fleetSyncKey,
+            accountKey: fleetAccountKey,
+            startupSymbol: resolvedDefaultSymbol,
+          }).catch(() => null);
+          if (prov && !prov.skipped) {
+            const nextStatus = prov.ok ? prov.status || 'RUNNING' : 'ERROR';
+            copierAccountDoc.fleetNodeId = prov.nodeId;
+            copierAccountDoc.fleetContainerId = prov.containerId;
+            copierAccountDoc.fleetStatus = nextStatus;
+            await copierAccountDoc.save().catch(() => null);
+
+            await Subscription.findByIdAndUpdate(resumedSub._id, {
+              fleetNodeId: prov.nodeId,
+              fleetStatus: nextStatus,
+            }).catch(() => null);
+          }
+        }
+
+        const expiryLabel = new Date(resumedSub.expiryDate).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+        });
+
+        return NextResponse.json(
+          {
+            success: true,
+            resumed: true,
+            amountCharged: 0,
+            message: `Resumed copying ${strategy.traderName} for $0 (already paid until ${expiryLabel}).`,
+            subscription: {
+              id: String(resumedSub._id),
+              strategyTitle: resumedSub.strategyTitle,
+              lotSize: resumedSub.lotSize,
+              status: resumedSub.status,
+              expiryDate: resumedSub.expiryDate.toISOString(),
+            },
+          },
+          { status: 200 }
+        );
+      }
     }
 
     // Dynamic Platform Fee & Trader Payout calculation from Admin PlatformSettings
@@ -287,31 +463,6 @@ async function handlePOST(req: NextRequest) {
     const startDate = new Date();
     const expiryDate = new Date();
     expiryDate.setDate(expiryDate.getDate() + 30); // 30 days active subscription
-
-    // Encrypt verified copier MT5 password
-    const enc = encryptPassword(String(mt5MasterPassword));
-    const encryptedCreds = {
-      encrypted: enc.encrypted,
-      iv: enc.iv,
-      tag: enc.tag,
-    };
-
-    const copierConnectedBalance = liveBrokerData.balance || 0;
-    const copierConnectedEquity = liveBrokerData.equity || copierConnectedBalance;
-    const fleetAccountKey = buildFleetAccountKey('COPIER', String(mt5Login), String(mt5Server));
-    const resolvedDefaultSymbol =
-      liveBrokerData.defaultSymbol || existingAccount?.defaultSymbol;
-
-    const rawEmergencyStop =
-      emergencyStopEquity !== undefined && emergencyStopEquity !== null && emergencyStopEquity !== ''
-        ? Number(emergencyStopEquity)
-        : undefined;
-    const clampedEmergencyStop =
-      rawEmergencyStop !== undefined && Number.isFinite(rawEmergencyStop) && rawEmergencyStop > 0
-        ? copierConnectedEquity > 0 && rawEmergencyStop >= copierConnectedEquity
-          ? Number((copierConnectedEquity * 0.5).toFixed(2))
-          : rawEmergencyStop
-        : undefined;
 
     let subscription;
     try {
