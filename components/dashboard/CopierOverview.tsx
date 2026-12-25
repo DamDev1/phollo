@@ -3,10 +3,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { RefreshCw } from 'lucide-react';
+import { Download, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useTrading } from '@/context/TradingContext';
 import { useCopierAccounts, useTradeHistory } from '@/lib/queries';
+import ShareResultModal, {
+  PeriodResultMetrics,
+} from '@/components/copier/ShareResultModal';
 import { TraderStrategy } from '@/types';
 
 interface CopierOverviewProps {
@@ -99,6 +102,7 @@ export default function CopierOverview({
 
   const [period, setPeriod] = useState<ProfitPeriod>('today');
   const [refreshing, setRefreshing] = useState(false);
+  const [isShareOpen, setIsShareOpen] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
@@ -145,55 +149,71 @@ export default function CopierOverview({
     [openPositions]
   );
 
-  // Compute period profit and cumulative curve from real closed trades + live floating P&L
-  const periodStats = useMemo(() => {
-    const cutoffMs =
-      period === 'today'
-        ? nowMs - 24 * 60 * 60 * 1000
-        : period === 'week'
-          ? nowMs - 7 * 24 * 60 * 60 * 1000
-          : nowMs - 30 * 24 * 60 * 60 * 1000;
+  // Compute real profit metrics & cumulative curves for Today, Week, and Month
+  const allPeriodMetrics = useMemo<Record<ProfitPeriod, PeriodResultMetrics>>(() => {
+    const computeFor = (targetPeriod: ProfitPeriod): PeriodResultMetrics => {
+      const cutoffMs =
+        targetPeriod === 'today'
+          ? nowMs - 24 * 60 * 60 * 1000
+          : targetPeriod === 'week'
+            ? nowMs - 7 * 24 * 60 * 60 * 1000
+            : nowMs - 30 * 24 * 60 * 60 * 1000;
 
-    const inPeriod = tradeHistory
-      .filter((t) => {
-        const ts = new Date(t.closeTime || t.openTime).getTime();
-        return Number.isFinite(ts) && ts >= cutoffMs;
-      })
-      .sort(
-        (a, b) =>
-          new Date(a.closeTime || a.openTime).getTime() -
-          new Date(b.closeTime || b.openTime).getTime()
-      );
+      const inPeriod = tradeHistory
+        .filter((t) => {
+          const ts = new Date(t.closeTime || t.openTime).getTime();
+          return Number.isFinite(ts) && ts >= cutoffMs;
+        })
+        .sort(
+          (a, b) =>
+            new Date(a.closeTime || a.openTime).getTime() -
+            new Date(b.closeTime || b.openTime).getTime()
+        );
 
-    const closedSum = inPeriod.reduce((sum, t) => sum + Number(t.profit || 0), 0);
-    const totalPnl = Number((closedSum + totalFloatingPnL).toFixed(2));
-    const baseEquity = Math.max(totalAccountEquity - totalPnl, 0);
-    const pct =
-      baseEquity > 0
-        ? Number(((totalPnl / baseEquity) * 100).toFixed(1))
-        : totalAccountEquity > 0
-          ? Number(((totalPnl / totalAccountEquity) * 100).toFixed(1))
-          : 0;
+      const closedSum = inPeriod.reduce((sum, t) => sum + Number(t.profit || 0), 0);
+      const totalPnl = Number((closedSum + totalFloatingPnL).toFixed(2));
+      const baseEquity = Math.max(totalAccountEquity - totalPnl, 0);
+      const pct =
+        baseEquity > 0
+          ? Number(((totalPnl / baseEquity) * 100).toFixed(1))
+          : totalAccountEquity > 0
+            ? Number(((totalPnl / totalAccountEquity) * 100).toFixed(1))
+            : 0;
 
-    // Build 10-point cumulative series across period
-    const series: number[] = [0];
-    let running = 0;
-    if (inPeriod.length > 0) {
-      inPeriod.forEach((t) => {
-        running = Number((running + Number(t.profit || 0)).toFixed(2));
-        series.push(running);
-      });
-      if (Math.abs(totalFloatingPnL) > 0.001) {
+      const series: number[] = [0];
+      let running = 0;
+      if (inPeriod.length > 0) {
+        inPeriod.forEach((t) => {
+          running = Number((running + Number(t.profit || 0)).toFixed(2));
+          series.push(running);
+        });
+        if (Math.abs(totalFloatingPnL) > 0.001) {
+          series.push(totalPnl);
+        }
+      } else if (Math.abs(totalPnl) > 0.001) {
+        series.push(Number((totalPnl * 0.25).toFixed(2)));
+        series.push(Number((totalPnl * 0.6).toFixed(2)));
         series.push(totalPnl);
+      } else {
+        series.push(0, 0, 0, 0, 0);
       }
-    } else if (Math.abs(totalPnl) > 0.001) {
-      series.push(Number((totalPnl * 0.25).toFixed(2)));
-      series.push(Number((totalPnl * 0.6).toFixed(2)));
-      series.push(totalPnl);
-    } else {
-      series.push(0, 0, 0, 0, 0);
-    }
 
+      return {
+        profitUsd: totalPnl,
+        profitPercent: pct,
+        curveValues: series,
+      };
+    };
+
+    return {
+      today: computeFor('today'),
+      week: computeFor('week'),
+      month: computeFor('month'),
+    };
+  }, [tradeHistory, totalFloatingPnL, totalAccountEquity, nowMs]);
+
+  const periodStats = useMemo(() => {
+    const active = allPeriodMetrics[period];
     const xLabels =
       period === 'today'
         ? ['6 am', '9 am', '12 pm', '3 pm', '6 pm', 'Now']
@@ -209,13 +229,22 @@ export default function CopierOverview({
           : 'Profit this month';
 
     return {
-      totalPnl,
-      pct,
-      curve: buildProfitCurvePath(series),
+      totalPnl: active.profitUsd,
+      pct: active.profitPercent,
+      curve: buildProfitCurvePath(active.curveValues),
       xLabels,
       heading,
     };
-  }, [period, tradeHistory, totalFloatingPnL, totalAccountEquity, nowMs]);
+  }, [period, allPeriodMetrics]);
+
+  const primaryCopiedLeaderName = useMemo(() => {
+    const firstSub = activeSubs[0];
+    if (firstSub) {
+      return firstSub.traderName || firstSub.strategyTitle || null;
+    }
+    const firstAcc = accounts.find((a) => a.connectedTraderName || a.connectedStrategyTitle);
+    return firstAcc?.connectedTraderName || firstAcc?.connectedStrategyTitle || null;
+  }, [activeSubs, accounts]);
 
   // Pair each SyncAgent with connected CopierAccount / Subscription for the "Your agents" grid
   const agentCards = useMemo(() => {
@@ -382,42 +411,55 @@ export default function CopierOverview({
               </p>
             </div>
 
-            {/* Today / Week / Month Pill Switcher */}
-            <div
-              role="tablist"
-              aria-label="Profit timeframe"
-              className="inline-flex items-center rounded-full bg-[#084429] p-1"
-            >
-              {(
-                [
-                  { id: 'today', label: 'Today' },
-                  { id: 'week', label: 'Week' },
-                  { id: 'month', label: 'Month' },
-                ] as const
-              ).map((item) => {
-                const selected = period === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => setPeriod(item.id)}
-                    className={`relative rounded-full px-3 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
-                      selected ? 'text-[#111614]' : 'text-emerald-100/80 hover:text-white'
-                    }`}
-                  >
-                    {selected && (
-                      <motion.span
-                        layoutId="copier-profit-period-pill"
-                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        className="absolute inset-0 rounded-full bg-white shadow-xs"
-                      />
-                    )}
-                    <span className="relative z-10">{item.label}</span>
-                  </button>
-                );
-              })}
+            {/* Today / Week / Month Pill Switcher + Download Result Button */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="tablist"
+                aria-label="Profit timeframe"
+                className="inline-flex items-center rounded-full bg-[#084429] p-1"
+              >
+                {(
+                  [
+                    { id: 'today', label: 'Today' },
+                    { id: 'week', label: 'Week' },
+                    { id: 'month', label: 'Month' },
+                  ] as const
+                ).map((item) => {
+                  const selected = period === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setPeriod(item.id)}
+                      className={`relative min-h-[36px] rounded-full px-3 text-[11px] font-bold transition-colors cursor-pointer ${
+                        selected ? 'text-[#111614]' : 'text-emerald-100/80 hover:text-white'
+                      }`}
+                    >
+                      {selected && (
+                        <motion.span
+                          layoutId="copier-profit-period-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 rounded-full bg-white shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                onClick={() => setIsShareOpen(true)}
+                aria-label="Download or share your profit result picture"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 bg-white/14 px-4 text-xs font-extrabold text-white transition-colors hover:bg-white/24 cursor-pointer"
+              >
+                <Download className="size-4 text-[#FFCF33]" aria-hidden="true" />
+                <span>Download</span>
+              </motion.button>
             </div>
           </div>
 
@@ -952,6 +994,17 @@ export default function CopierOverview({
       <p className="pt-2 text-[11px] text-[#7A827D]">
         Trading carries risk and you can lose money. Past leader results do not guarantee future performance.
       </p>
+
+      {/* ── SHARE / DOWNLOAD PROFIT RESULT MODAL ── */}
+      <ShareResultModal
+        isOpen={isShareOpen}
+        onClose={() => setIsShareOpen(false)}
+        initialPeriod={period}
+        periodMetrics={allPeriodMetrics}
+        leaderName={primaryCopiedLeaderName}
+        extraLeadersCount={Math.max(0, activeSubs.length - 1)}
+        userId={user?.id}
+      />
     </div>
   );
 }
