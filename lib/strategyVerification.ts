@@ -5,6 +5,109 @@ import { dispatchNotification } from '@/lib/notifications';
 import { sendStrategyDecisionEmail } from '@/lib/email';
 import { PlatformSettingsConfig, ProbationStatus, TraderStrategy } from '@/types';
 
+export function slugifyLeaderHandle(raw: string): string {
+  const cleaned = String(raw || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 36);
+  return cleaned || 'leader';
+}
+
+/**
+ * Generates a unique URL-safe handle for a Strategy document (e.g. "habby-fx", "habby-fx-2").
+ */
+export async function generateUniqueStrategyHandle(
+  baseName: string,
+  excludeStrategyId?: string
+): Promise<string> {
+  const base = slugifyLeaderHandle(baseName);
+  let candidate = base;
+  let suffix = 2;
+
+  while (suffix < 200) {
+    const existing = await Strategy.findOne({
+      handle: candidate,
+      ...(excludeStrategyId && mongoose.Types.ObjectId.isValid(excludeStrategyId)
+        ? { _id: { $ne: excludeStrategyId } }
+        : {}),
+    })
+      .select('_id')
+      .lean();
+
+    if (!existing) return candidate;
+    candidate = `${base}-${suffix}`;
+    suffix += 1;
+  }
+
+  return `${base}-${Date.now().toString(36).slice(-4)}`;
+}
+
+/**
+ * Lazily ensures an existing Strategy document has a persisted `handle` in MongoDB.
+ */
+export async function ensureStrategyHandle(
+  strategyId: string,
+  traderName: string,
+  currentHandle?: string
+): Promise<string> {
+  if (currentHandle && currentHandle.trim()) {
+    return currentHandle.trim().toLowerCase();
+  }
+  const handle = await generateUniqueStrategyHandle(traderName, strategyId);
+  if (mongoose.Types.ObjectId.isValid(strategyId)) {
+    await Strategy.updateOne(
+      { _id: strategyId, $or: [{ handle: { $exists: false } }, { handle: '' }, { handle: null }] },
+      { $set: { handle } }
+    ).catch(() => null);
+  }
+  return handle;
+}
+
+/**
+ * Finds a Strategy by either its lowercase URL handle (e.g. "habby-fx") or MongoDB ObjectId.
+ */
+export async function findStrategyByHandleOrId(handleOrId: string) {
+  const clean = decodeURIComponent(String(handleOrId || '')).trim();
+  if (!clean) return null;
+
+  const normalizedHandle = clean.toLowerCase();
+  const byHandle = await Strategy.findOne({ handle: normalizedHandle })
+    .select('-encryptedInvestorPassword -iv -tag -fleetSyncKey')
+    .lean();
+  if (byHandle) return byHandle;
+
+  if (mongoose.Types.ObjectId.isValid(clean)) {
+    return Strategy.findById(clean)
+      .select('-encryptedInvestorPassword -iv -tag -fleetSyncKey')
+      .lean();
+  }
+
+  // Fallback for legacy strategies that haven't had their handle persisted yet
+  const allVerified = await Strategy.find({
+    $or: [{ handle: { $exists: false } }, { handle: '' }, { handle: null }],
+  })
+    .select('-encryptedInvestorPassword -iv -tag -fleetSyncKey')
+    .lean();
+
+  const matched = allVerified.find(
+    (s) => slugifyLeaderHandle(s.traderName || '') === normalizedHandle
+  );
+  if (matched) {
+    const persisted = await ensureStrategyHandle(
+      String(matched._id),
+      matched.traderName || 'leader',
+      matched.handle
+    );
+    return { ...matched, handle: persisted };
+  }
+
+  return null;
+}
+
 /**
  * Resolves a trader's target strategy by ID, or returns their active
  * VERIFIED / PENDING_REVIEW strategy (falling back to latest submission).
@@ -179,6 +282,7 @@ export async function applyProbationProgress(
 
 type LeanStrategyLike = {
   _id: unknown;
+  handle?: string;
   userId?: unknown;
   traderName?: string;
   strategyTitle?: string;
@@ -239,6 +343,7 @@ export function formatStrategyDto(s: LeanStrategyLike, canViewPrivate: boolean) 
 
   return {
     id: String(s._id),
+    handle: s.handle || slugifyLeaderHandle(s.traderName || 'leader'),
     userId: String(s.userId || ''),
     traderName: s.traderName || 'Master Trader',
     strategyTitle: s.strategyTitle || '',

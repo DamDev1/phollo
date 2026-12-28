@@ -10,12 +10,14 @@ import {
   Clock,
   Lock,
   Plus,
+  Share2,
   Users,
 } from 'lucide-react';
 import { useTrading } from '@/context/TradingContext';
 import { useAuth } from '@/context/AuthContext';
 import CopierTopNav from '@/components/copier/CopierTopNav';
 import NotificationDrawer from '@/components/dashboard/NotificationDrawer';
+import { ShareStrategyLinkModal } from '@/components/traders/ShareStrategyLinkModal';
 import { getTraderStrategies } from '@/lib/strategyHelpers';
 import { PlatformSettingsConfig, TraderStrategy } from '@/types';
 import { StrategyVerificationCard } from './StrategyVerificationCard';
@@ -85,6 +87,7 @@ export default function MyStrategyView() {
   );
   const [syncingProgress, setSyncingProgress] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const [isShareLinkOpen, setIsShareLinkOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -229,6 +232,18 @@ export default function MyStrategyView() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
+              {verifiedStrategy && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => setIsShareLinkOpen(true)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#0B5B37] px-4 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-[#09472B] cursor-pointer"
+                >
+                  <Share2 className="size-3.5" />
+                  <span>Share link</span>
+                </motion.button>
+              )}
+
               <Link
                 href="/my-subscribers"
                 className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#E5DFD1] bg-white px-4 text-xs font-bold text-[#111614] shadow-xs transition-colors hover:border-[#0B5B37]/40"
@@ -372,6 +387,18 @@ export default function MyStrategyView() {
           saving={saving}
           onSubmit={handleSave}
         />
+
+        {verifiedStrategy && (
+          <ShareStrategyLinkModal
+            isOpen={isShareLinkOpen}
+            onClose={() => setIsShareLinkOpen(false)}
+            traderName={verifiedStrategy.traderName}
+            strategyTitle={verifiedStrategy.strategyTitle}
+            handle={verifiedStrategy.handle || verifiedStrategy.id}
+            gainPercent={verifiedStrategy.gainPercent}
+            monthlyPrice={verifiedStrategy.monthlyPrice}
+          />
+        )}
 
         <NotificationDrawer
           isOpen={isNotificationOpen}

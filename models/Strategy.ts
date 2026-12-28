@@ -5,6 +5,7 @@ export type FleetContainerStatus = 'NONE' | 'PROVISIONING' | 'RUNNING' | 'STOPPE
 
 export interface IStrategy extends Document {
   userId: mongoose.Types.ObjectId;
+  handle?: string;
   traderName: string;
   strategyTitle: string;
   description: string;
@@ -94,6 +95,14 @@ const StrategySchema = new Schema<IStrategy>(
       type: Schema.Types.ObjectId,
       ref: 'User',
       required: true,
+      index: true,
+    },
+    handle: {
+      type: String,
+      lowercase: true,
+      trim: true,
+      unique: true,
+      sparse: true,
       index: true,
     },
     traderName: {

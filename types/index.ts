@@ -141,6 +141,7 @@ export interface CopierReview {
 
 export interface TraderStrategy {
   id: string;
+  handle?: string;
   userId: string;
   traderName: string;
   strategyTitle: string;

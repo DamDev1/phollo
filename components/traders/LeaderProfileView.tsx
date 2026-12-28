@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { MotionConfig, motion } from 'framer-motion';
@@ -16,6 +16,7 @@ import {
   MessageSquare,
   PenSquare,
   Play,
+  Share2,
   Square,
   Star,
   TrendingDown,
@@ -32,6 +33,7 @@ import LiveReplicationToast from '@/components/dashboard/LiveReplicationToast';
 import { BuySyncAgentModal } from '@/components/copier/BuySyncAgentModal';
 import { LeaderReviewModal } from './LeaderReviewModal';
 import { StopCopyingModal } from './StopCopyingModal';
+import { ShareStrategyLinkModal } from './ShareStrategyLinkModal';
 import { Spinner } from '@/components/ui';
 import { ClosedTrade, CopierReview, TraderStrategy } from '@/types';
 import {
@@ -102,8 +104,10 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
   const [isStopModalOpen, setIsStopModalOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isAgentModalOpen, setIsAgentModalOpen] = useState(false);
+  const [isShareLinkOpen, setIsShareLinkOpen] = useState(false);
   const [resumingPaused, setResumingPaused] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const autoCopyTriggeredRef = useRef(false);
 
   // Reviews modal state
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
@@ -154,6 +158,25 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
     return match[0] || null;
   }, [subscriptions, trader, isAlreadyCopying, nowMs]);
   const hasPausedPass = Boolean(pausedSubForTrader);
+  const isOwnerVerifiedLeader = Boolean(
+    trader &&
+      user?.role === 'TRADER' &&
+      String(user.id) === String(trader.userId) &&
+      trader.verifiedStatus === 'VERIFIED'
+  );
+
+  useEffect(() => {
+    if (autoCopyTriggeredRef.current) return;
+    if (!isCopier || !trader || trader.verifiedStatus !== 'VERIFIED') return;
+    if (isAlreadyCopying || pausedSubForTrader) return;
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('copy') !== '1') return;
+    autoCopyTriggeredRef.current = true;
+    queueMicrotask(() => {
+      setIsSubscribeOpen(true);
+    });
+  }, [isCopier, trader, isAlreadyCopying, pausedSubForTrader]);
   const pausedExpiryLabel = useMemo(() => {
     if (!pausedSubForTrader?.expiryDate) return null;
     const parsed = new Date(pausedSubForTrader.expiryDate);
@@ -554,14 +577,33 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
                   )}
                 </>
               ) : (
-                <div className="space-y-2 text-center">
+                <div className="space-y-3 text-center">
                   <span className="mx-auto inline-flex items-center gap-1.5 rounded-full bg-[#EFEAD8] px-3 py-1 text-xs font-bold text-[#5E521C]">
                     <Eye className="size-3.5" />
-                    <span>Real Trader · View only</span>
+                    <span>
+                      {isOwnerVerifiedLeader ? 'Your verified profile' : 'Real Trader · View only'}
+                    </span>
                   </span>
-                  <p className="text-xs leading-relaxed text-[#5F6862]">
-                    Real Traders can inspect leader stats and rankings, but cannot copy other strategies.
-                  </p>
+                  {isOwnerVerifiedLeader ? (
+                    <>
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.98 }}
+                        onClick={() => setIsShareLinkOpen(true)}
+                        className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#0B5B37] px-5 text-sm font-extrabold text-white shadow-xs transition-colors hover:bg-[#09472B] cursor-pointer"
+                      >
+                        <Share2 className="size-4" />
+                        <span>Share strategy link</span>
+                      </motion.button>
+                      <p className="text-xs leading-relaxed text-[#5F6862]">
+                        Share your verified link so copiers can inspect your track record and subscribe.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs leading-relaxed text-[#5F6862]">
+                      Real Traders can inspect leader stats and rankings, but cannot copy other strategies.
+                    </p>
+                  )}
                   <p className="font-mono-nums text-xs font-extrabold text-[#111614]">
                     Strategy fee: ${trader.monthlyPrice}/mo
                   </p>
@@ -1039,6 +1081,21 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
           />
         )}
 
+        {/* Mobile sticky share bar for verified owner Leader */}
+        {isOwnerVerifiedLeader && (
+          <div className="fixed inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom))] z-30 border-t border-[#EAE4D7] bg-[#FAF7F0] px-4 py-3 md:hidden">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.98 }}
+              onClick={() => setIsShareLinkOpen(true)}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#0B5B37] text-sm font-extrabold text-white shadow-sm transition-colors hover:bg-[#09472B] cursor-pointer"
+            >
+              <Share2 className="size-4" />
+              <span>Share strategy link</span>
+            </motion.button>
+          </div>
+        )}
+
         {/* Buy Sync Agent Modal (Copy Traders only) */}
         {isCopier && (
           <BuySyncAgentModal
@@ -1048,6 +1105,19 @@ export default function LeaderProfileView({ traderId }: LeaderProfileViewProps) 
             onPurchased={() => {
               refetchAccounts();
             }}
+          />
+        )}
+
+        {/* Share Strategy Link Modal (Verified owner Leader only) */}
+        {isOwnerVerifiedLeader && (
+          <ShareStrategyLinkModal
+            isOpen={isShareLinkOpen}
+            onClose={() => setIsShareLinkOpen(false)}
+            traderName={trader.traderName}
+            strategyTitle={trader.strategyTitle}
+            handle={trader.handle || trader.id}
+            gainPercent={trader.gainPercent}
+            monthlyPrice={trader.monthlyPrice}
           />
         )}
 

@@ -14,7 +14,10 @@ import {
 import { dispatchNotification } from '@/lib/notifications';
 import { sendMt5ConnectedEmail } from '@/lib/email';
 import { triggerStrategyCircuitBreaker } from '@/lib/escrow';
-import { formatStrategyDto } from '@/lib/strategyVerification';
+import {
+  formatStrategyDto,
+  generateUniqueStrategyHandle,
+} from '@/lib/strategyVerification';
 import {
   deprovisionMasterContainer,
   generateFleetSyncKey,
@@ -394,8 +397,10 @@ async function handlePOST(req: NextRequest) {
         );
       }
     } else {
+      const handle = await generateUniqueStrategyHandle(traderDisplayName);
       savedStrategy = await Strategy.create({
         userId: user ? user.userId : undefined,
+        handle,
         traderName: traderDisplayName,
         strategyTitle,
         description: description || '',

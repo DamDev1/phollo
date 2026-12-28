@@ -12,12 +12,21 @@ import AuthMarketingPanel from './AuthMarketingPanel';
 import RoleSelector, { SelectedAuthRole } from './RoleSelector';
 
 const easeCurve = [0.22, 1, 0.36, 1] as const;
+const POST_AUTH_NEXT_KEY = 'phollo_post_auth_next';
+
+function sanitizeNextPath(raw: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return null;
+  return trimmed;
+}
 
 export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 'register' | 'signin' }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { login, signup, user, isLoading } = useAuth();
 
+  const safeNext = sanitizeNextPath(searchParams.get('next'));
   const [mode, setMode] = useState<'register' | 'signin'>(defaultMode);
   const roleParam = searchParams.get('role')?.toUpperCase();
   const paramRole: SelectedAuthRole = roleParam === 'TRADER' ? 'trader' : 'copier';
@@ -31,14 +40,30 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
   const registering = mode === 'register';
 
   useEffect(() => {
-    if (!isLoading && user) {
-      if (user.role !== 'ADMIN' && user.emailVerified === false) {
-        router.replace('/verify-email');
-      } else {
-        router.replace(user.role === 'ADMIN' ? '/admin' : '/dashboard');
+    if (safeNext) {
+      try {
+        sessionStorage.setItem(POST_AUTH_NEXT_KEY, safeNext);
+      } catch {
+        // ignore storage errors
       }
     }
-  }, [user, isLoading, router]);
+  }, [safeNext]);
+
+  useEffect(() => {
+    if (!isLoading && user) {
+      if (user.role !== 'ADMIN' && user.emailVerified === false) {
+        router.replace(
+          safeNext
+            ? `/verify-email?next=${encodeURIComponent(safeNext)}`
+            : '/verify-email'
+        );
+      } else {
+        const dest =
+          user.role === 'ADMIN' ? '/admin' : safeNext || '/dashboard';
+        router.replace(dest);
+      }
+    }
+  }, [user, isLoading, router, safeNext]);
 
   function handleModeChange(nextMode: 'register' | 'signin') {
     setMode(nextMode);
@@ -80,11 +105,15 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
       }
 
       if (result.requiresVerification) {
-        router.push('/verify-email');
+        router.push(
+          safeNext
+            ? `/verify-email?next=${encodeURIComponent(safeNext)}`
+            : '/verify-email'
+        );
         return;
       }
 
-      router.push('/dashboard');
+      router.push(safeNext || '/dashboard');
     } else {
       const result = await login(email, password);
       setIsSubmitting(false);
@@ -95,11 +124,17 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
       }
 
       if (result.requiresVerification) {
-        router.push('/verify-email');
+        router.push(
+          safeNext
+            ? `/verify-email?next=${encodeURIComponent(safeNext)}`
+            : '/verify-email'
+        );
         return;
       }
 
-      router.push(result.role === 'ADMIN' ? '/admin' : '/dashboard');
+      router.push(
+        result.role === 'ADMIN' ? '/admin' : safeNext || '/dashboard'
+      );
     }
   }
 

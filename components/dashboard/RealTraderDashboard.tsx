@@ -3,10 +3,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { Check, Clock, RefreshCw } from 'lucide-react';
+import { Check, Clock, RefreshCw, Share2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useTrading } from '@/context/TradingContext';
 import { DashboardTab } from '@/components/dashboard/Sidebar';
+import { ShareStrategyLinkModal } from '@/components/traders/ShareStrategyLinkModal';
 import { selectPrimaryTraderStrategy } from '@/lib/strategyHelpers';
 import { ClosedTrade } from '@/types';
 
@@ -111,6 +112,7 @@ export default function RealTraderDashboard({}: RealTraderDashboardProps) {
   const [earningsPeriod, setEarningsPeriod] = useState<EarningsPeriod>('MONTH');
   const [growthMode, setGrowthMode] = useState<GrowthMode>('GROWTH');
   const [syncingMt5, setSyncingMt5] = useState(false);
+  const [isShareLinkOpen, setIsShareLinkOpen] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
@@ -424,6 +426,18 @@ export default function RealTraderDashboard({}: RealTraderDashboardProps) {
             >
               <RefreshCw className={`size-3.5 ${syncingMt5 ? 'animate-spin' : ''}`} />
               <span>{syncingMt5 ? 'Starting MT5...' : 'Start / Refresh MT5'}</span>
+            </motion.button>
+          )}
+
+          {myStrategy && status === 'VERIFIED' && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.97 }}
+              onClick={() => setIsShareLinkOpen(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#0B5B37] px-4 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-[#09472B] cursor-pointer"
+            >
+              <Share2 className="size-3.5" />
+              <span>Share link</span>
             </motion.button>
           )}
 
@@ -1092,6 +1106,18 @@ export default function RealTraderDashboard({}: RealTraderDashboardProps) {
       <p className="pt-2 text-center text-[11px] text-[#7A827D]">
         Verified via read-only MT5 investor access. Trading has risk. You can lose money.
       </p>
+
+      {myStrategy && status === 'VERIFIED' && (
+        <ShareStrategyLinkModal
+          isOpen={isShareLinkOpen}
+          onClose={() => setIsShareLinkOpen(false)}
+          traderName={myStrategy.traderName}
+          strategyTitle={myStrategy.strategyTitle}
+          handle={myStrategy.handle || myStrategy.id}
+          gainPercent={myStrategy.gainPercent}
+          monthlyPrice={myStrategy.monthlyPrice}
+        />
+      )}
     </div>
   );
 }

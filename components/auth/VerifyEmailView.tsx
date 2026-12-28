@@ -20,12 +20,40 @@ import AuthMarketingPanel from './AuthMarketingPanel';
 import OtpCodeInput from './OtpCodeInput';
 
 const easeCurve = [0.22, 1, 0.36, 1] as const;
+const POST_AUTH_NEXT_KEY = 'phollo_post_auth_next';
+
+function resolvePostVerifyRedirect(
+  queryNext: string | null,
+  role?: string
+): string {
+  if (role === 'ADMIN') return '/admin';
+  const fromQuery = queryNext?.trim() || '';
+  if (fromQuery.startsWith('/') && !fromQuery.startsWith('//')) {
+    try {
+      sessionStorage.removeItem(POST_AUTH_NEXT_KEY);
+    } catch {
+      // ignore
+    }
+    return fromQuery;
+  }
+  try {
+    const saved = (sessionStorage.getItem(POST_AUTH_NEXT_KEY) || '').trim();
+    if (saved.startsWith('/') && !saved.startsWith('//')) {
+      sessionStorage.removeItem(POST_AUTH_NEXT_KEY);
+      return saved;
+    }
+  } catch {
+    // ignore
+  }
+  return '/dashboard';
+}
 
 export default function VerifyEmailView() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, isLoading, verifyEmail, resendVerificationOtp, logout } = useAuth();
 
+  const nextFromQuery = searchParams.get('next');
   const emailFromQuery = searchParams.get('email')?.trim().toLowerCase() || '';
   const [manualEmail, setManualEmail] = useState(emailFromQuery);
   const [otp, setOtp] = useState('');
@@ -41,9 +69,9 @@ export default function VerifyEmailView() {
 
   useEffect(() => {
     if (!isLoading && user && (user.role === 'ADMIN' || user.emailVerified)) {
-      router.replace(user.role === 'ADMIN' ? '/admin' : '/dashboard');
+      router.replace(resolvePostVerifyRedirect(nextFromQuery, user.role));
     }
-  }, [isLoading, user, router]);
+  }, [isLoading, user, router, nextFromQuery]);
 
   useEffect(() => {
     if (cooldownSec <= 0) return;
@@ -77,7 +105,7 @@ export default function VerifyEmailView() {
       return;
     }
 
-    router.replace(res.role === 'ADMIN' ? '/admin' : '/dashboard');
+    router.replace(resolvePostVerifyRedirect(nextFromQuery, res.role));
   }
 
   async function handleResend() {

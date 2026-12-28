@@ -4,7 +4,9 @@ import connectToDatabase from '@/lib/mongodb';
 import Strategy, { findConflictingStrategyByMT5 } from '@/models/Strategy';
 import { verifyToken } from '@/lib/auth';
 import {
+  ensureStrategyHandle,
   formatStrategyDto,
+  generateUniqueStrategyHandle,
   promoteOverdueVerifiedStrategies,
 } from '@/lib/strategyVerification';
 import { ensureUserFleetRoomsRunning, isFleetExecutionEnabled } from '@/lib/fleet';
@@ -100,16 +102,21 @@ async function handleGET(req: NextRequest) {
         .lean(),
     ]);
 
-    const formatted = strategies.map((s) => {
-      const isOwner = Boolean(user && String(s.userId) === user.userId);
-      const isAdmin = Boolean(user && user.role === 'ADMIN');
-      const canViewPrivate = isOwner || isAdmin;
-      const dto = formatStrategyDto(s, canViewPrivate);
-      if (!isOwner && !isAdmin && !includeRecentTrades) {
-        dto.recentTrades = [];
-      }
-      return dto;
-    });
+    const formatted = await Promise.all(
+      strategies.map(async (s) => {
+        const isOwner = Boolean(user && String(s.userId) === user.userId);
+        const isAdmin = Boolean(user && user.role === 'ADMIN');
+        const canViewPrivate = isOwner || isAdmin;
+        const handle =
+          s.handle ||
+          (await ensureStrategyHandle(String(s._id), s.traderName || 'leader', s.handle));
+        const dto = formatStrategyDto({ ...s, handle }, canViewPrivate);
+        if (!isOwner && !isAdmin && !includeRecentTrades) {
+          dto.recentTrades = [];
+        }
+        return dto;
+      })
+    );
 
     const totalPages = Math.max(1, Math.ceil(total / effectiveLimit));
 
@@ -210,8 +217,10 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
+    const handle = await generateUniqueStrategyHandle(user.name);
     const newStrategy = await Strategy.create({
       userId: user.userId,
+      handle,
       traderName: user.name,
       strategyTitle,
       description,
