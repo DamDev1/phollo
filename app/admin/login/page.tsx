@@ -26,6 +26,11 @@ export default function AdminLoginPage() {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [adminOtpStep, setAdminOtpStep] = useState<{
+    challengeToken: string;
+    maskedEmail?: string;
+  } | null>(null);
+  const [adminOtpInput, setAdminOtpInput] = useState('');
 
   useEffect(() => {
     if (!isLoading && user?.role === 'ADMIN') {
@@ -45,6 +50,15 @@ export default function AdminLoginPage() {
     const result = await login(email, password);
     setLoading(false);
 
+    if (result.requiresAdminOtp && result.adminChallengeToken) {
+      setAdminOtpStep({
+        challengeToken: result.adminChallengeToken,
+        maskedEmail: result.maskedEmail,
+      });
+      setAdminOtpInput('');
+      return;
+    }
+
     if (!result.success) {
       setError(result.error || 'Invalid Admin credentials.');
       return;
@@ -58,6 +72,42 @@ export default function AdminLoginPage() {
       return;
     }
 
+    router.push('/admin');
+  };
+
+  const handleAdminOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminOtpStep) return;
+    setError('');
+
+    const cleanCode = adminOtpInput.replace(/\s+/g, '').trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setError('Please enter the 6-digit security code.');
+      return;
+    }
+
+    setLoading(true);
+    const result = await login(email, password, {
+      adminOtp: cleanCode,
+      adminChallengeToken: adminOtpStep.challengeToken,
+    });
+    setLoading(false);
+
+    if (!result.success) {
+      setError(result.error || 'Invalid or expired security code.');
+      return;
+    }
+
+    if (result.role !== 'ADMIN') {
+      await logout();
+      setError(
+        'Access denied: This login portal is restricted to the Platform Admin.'
+      );
+      return;
+    }
+
+    setAdminOtpStep(null);
+    setAdminOtpInput('');
     router.push('/admin');
   };
 
@@ -138,74 +188,136 @@ export default function AdminLoginPage() {
                 )}
               </AnimatePresence>
 
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label
-                    htmlFor="admin-email"
-                    className="mb-1.5 block text-xs font-bold text-[#111614]"
-                  >
-                    Admin email
-                  </label>
-                  <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#6B726D]" />
-                    <input
-                      id="admin-email"
-                      type="email"
-                      required
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="admin@phollo.com"
-                      className="h-11 w-full rounded-2xl border border-[#DDD7C8] bg-[#FAF7F0] pl-10 pr-4 text-sm text-[#111614] placeholder:text-[#8A928C] focus:border-[#0B5B37] focus:bg-white focus:outline-none sm:text-xs"
-                    />
+              {adminOtpStep ? (
+                <form onSubmit={handleAdminOtpSubmit} className="space-y-4">
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-[#D4E7DC] bg-[#E8F4ED] p-3.5 text-xs text-[#0B5B37]">
+                    <ShieldCheck className="mt-0.5 size-4 shrink-0" />
+                    <div>
+                      <p className="font-extrabold">Admin 2-step verification</p>
+                      <p className="mt-0.5 text-[#2C5E46]">
+                        Enter the 6-digit code sent to{' '}
+                        <span className="font-bold">
+                          {adminOtpStep.maskedEmail || 'your admin email'}
+                        </span>
+                        .
+                      </p>
+                    </div>
                   </div>
-                </div>
 
-                <div>
-                  <label
-                    htmlFor="admin-password"
-                    className="mb-1.5 block text-xs font-bold text-[#111614]"
-                  >
-                    Admin password
-                  </label>
-                  <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#6B726D]" />
-                    <input
-                      id="admin-password"
-                      type={passwordVisible ? 'text' : 'password'}
-                      required
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                      className="h-11 w-full rounded-2xl border border-[#DDD7C8] bg-[#FAF7F0] pl-10 pr-11 text-sm text-[#111614] placeholder:text-[#8A928C] focus:border-[#0B5B37] focus:bg-white focus:outline-none sm:text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setPasswordVisible((v) => !v)}
-                      aria-label={
-                        passwordVisible ? 'Hide password' : 'Show password'
-                      }
-                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#6B726D] transition-colors hover:text-[#111614] cursor-pointer"
+                  <div>
+                    <label
+                      htmlFor="admin-portal-otp"
+                      className="mb-1.5 block text-xs font-bold text-[#111614]"
                     >
-                      {passwordVisible ? (
-                        <EyeOff className="size-4" />
-                      ) : (
-                        <Eye className="size-4" />
-                      )}
-                    </button>
+                      6-digit security code
+                    </label>
+                    <input
+                      id="admin-portal-otp"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      value={adminOtpInput}
+                      onChange={(e) =>
+                        setAdminOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))
+                      }
+                      placeholder="000000"
+                      className="h-12 w-full rounded-2xl border border-[#DDD7C8] bg-[#FAF7F0] px-4 text-center font-mono-nums text-lg font-extrabold tracking-[0.35em] text-[#111614] focus:border-[#0B5B37] focus:bg-white focus:outline-none"
+                      required
+                    />
                   </div>
-                </div>
 
-                <motion.button
-                  type="submit"
-                  whileTap={!loading ? { scale: 0.98 } : undefined}
-                  disabled={loading}
-                  className="mt-2 flex h-12 w-full items-center justify-center rounded-full bg-[#0B5B37] px-6 text-sm font-extrabold text-white shadow-xs transition-colors hover:bg-[#09472B] disabled:cursor-not-allowed disabled:bg-[#C6D1CA] cursor-pointer"
-                >
-                  {loading ? 'Signing in...' : 'Sign in to Admin Portal'}
-                </motion.button>
-              </form>
+                  <motion.button
+                    type="submit"
+                    whileTap={!loading ? { scale: 0.98 } : undefined}
+                    disabled={loading || adminOtpInput.length < 6}
+                    className="mt-2 flex h-12 w-full items-center justify-center rounded-full bg-[#0B5B37] px-6 text-sm font-extrabold text-white shadow-xs transition-colors hover:bg-[#09472B] disabled:cursor-not-allowed disabled:bg-[#C6D1CA] cursor-pointer"
+                  >
+                    {loading ? 'Verifying...' : 'Verify & Open Admin'}
+                  </motion.button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminOtpStep(null);
+                      setAdminOtpInput('');
+                      setError('');
+                    }}
+                    className="w-full text-center text-xs font-bold text-[#525B56] hover:text-[#111614] cursor-pointer"
+                  >
+                    Back to sign in
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="admin-email"
+                      className="mb-1.5 block text-xs font-bold text-[#111614]"
+                    >
+                      Admin email
+                    </label>
+                    <div className="relative">
+                      <Mail className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#6B726D]" />
+                      <input
+                        id="admin-email"
+                        type="email"
+                        required
+                        autoComplete="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="phollo@phollo.app"
+                        className="h-11 w-full rounded-2xl border border-[#DDD7C8] bg-[#FAF7F0] pl-10 pr-4 text-sm text-[#111614] placeholder:text-[#8A928C] focus:border-[#0B5B37] focus:bg-white focus:outline-none sm:text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="admin-password"
+                      className="mb-1.5 block text-xs font-bold text-[#111614]"
+                    >
+                      Admin password
+                    </label>
+                    <div className="relative">
+                      <Lock className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#6B726D]" />
+                      <input
+                        id="admin-password"
+                        type={passwordVisible ? 'text' : 'password'}
+                        required
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••••••"
+                        className="h-11 w-full rounded-2xl border border-[#DDD7C8] bg-[#FAF7F0] pl-10 pr-11 text-sm text-[#111614] placeholder:text-[#8A928C] focus:border-[#0B5B37] focus:bg-white focus:outline-none sm:text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setPasswordVisible((v) => !v)}
+                        aria-label={
+                          passwordVisible ? 'Hide password' : 'Show password'
+                        }
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#6B726D] transition-colors hover:text-[#111614] cursor-pointer"
+                      >
+                        {passwordVisible ? (
+                          <EyeOff className="size-4" />
+                        ) : (
+                          <Eye className="size-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <motion.button
+                    type="submit"
+                    whileTap={!loading ? { scale: 0.98 } : undefined}
+                    disabled={loading}
+                    className="mt-2 flex h-12 w-full items-center justify-center rounded-full bg-[#0B5B37] px-6 text-sm font-extrabold text-white shadow-xs transition-colors hover:bg-[#09472B] disabled:cursor-not-allowed disabled:bg-[#C6D1CA] cursor-pointer"
+                  >
+                    {loading ? 'Signing in...' : 'Sign in to Admin Portal'}
+                  </motion.button>
+                </form>
+              )}
             </div>
           </motion.div>
         </main>
