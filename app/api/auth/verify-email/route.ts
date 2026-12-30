@@ -5,6 +5,11 @@ import User from '@/models/User';
 import { signToken, verifyToken } from '@/lib/auth';
 import { sendWelcomeEmail, verifyOtpHash } from '@/lib/email';
 import { dispatchNotification } from '@/lib/notifications';
+import {
+  enforceRateLimits,
+  getClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit';
 
 function serializeAuthUser(user: {
   _id: unknown;
@@ -72,6 +77,24 @@ async function handlePOST(req: NextRequest) {
         { error: 'Your session expired. Please sign in again to verify your email.' },
         { status: 401 }
       );
+    }
+
+    const rateCheck = await enforceRateLimits([
+      {
+        scope: 'auth_verify_ip',
+        identifier: getClientIp(req),
+        maxRequests: 10,
+        windowSeconds: 15 * 60,
+      },
+      {
+        scope: 'auth_verify_target',
+        identifier: payload?.email || rawEmail,
+        maxRequests: 6,
+        windowSeconds: 15 * 60,
+      },
+    ]);
+    if (!rateCheck.allowed) {
+      return rateLimitExceededResponse(rateCheck.retryAfterSeconds);
     }
 
     await connectToDatabase();

@@ -850,3 +850,40 @@ export async function sendPlatformUpdateBroadcast(params: {
     ...(lastError ? { error: lastError } : {}),
   };
 }
+
+export async function sendAdminLoginOtpEmail(params: {
+  to: string;
+  otp: string;
+  ipAddress?: string;
+}): Promise<SendEmailResult> {
+  const cleanIp = params.ipAddress && params.ipAddress !== 'unknown' ? params.ipAddress : 'Unavailable';
+  const html = wrapEmailLayout({
+    eyebrow: 'Admin Security',
+    heading: 'Your Admin sign-in code',
+    subtitle: 'Enter this 6-digit code within 10 minutes to finish signing in.',
+    preheader: `Your Phollo Admin security code is ${params.otp}. Expires in 10 minutes.`,
+    bodyHtml: `
+      <p style="margin: 0 0 16px 0;">
+        Someone entered your Phollo Admin password. Use the one-time security code below to complete sign-in:
+      </p>
+      <div style="margin: 18px 0; padding: 20px; text-align: center; border-radius: 18px; background-color: #FAF7F0; border: 1.5px dashed #0B5B37;">
+        <div style="font-family: ${MONO_FONT_STACK}; font-size: 32px; font-weight: 800; letter-spacing: 0.28em; color: #0B5B37;">
+          ${escapeHtml(params.otp)}
+        </div>
+        <div style="margin-top: 8px; font-size: 12px; color: #5F6862;">
+          Valid for 10 minutes &middot; Request IP: ${escapeHtml(cleanIp)}
+        </div>
+      </div>
+      <p style="margin: 14px 0 0 0; font-size: 12.5px; color: #5F6862;">
+        If this was not you, change your <code>ADMIN_PASSWORD</code> immediately.
+      </p>
+    `,
+  });
+
+  return sendEmail({
+    to: params.to,
+    subject: `${params.otp} is your Phollo Admin login code`,
+    html,
+    text: `Your Phollo Admin login code is: ${params.otp}\n\nValid for 10 minutes.\nRequest IP: ${cleanIp}\n\nIf this was not you, change your ADMIN_PASSWORD immediately.`,
+  });
+}

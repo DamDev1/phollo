@@ -8,6 +8,10 @@ export interface AuthActionResult {
   success: boolean;
   role?: UserRole;
   requiresVerification?: boolean;
+  requiresAdminOtp?: boolean;
+  adminChallengeToken?: string;
+  maskedEmail?: string;
+  message?: string;
   error?: string;
 }
 
@@ -22,7 +26,11 @@ interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password?: string) => Promise<AuthActionResult>;
+  login: (
+    email: string,
+    password?: string,
+    adminOtpPayload?: { adminOtp: string; adminChallengeToken: string }
+  ) => Promise<AuthActionResult>;
   signup: (data: { name: string; email: string; role: UserRole; password?: string }) => Promise<AuthActionResult>;
   verifyEmail: (otp: string, email?: string) => Promise<AuthActionResult>;
   resendVerificationOtp: (email?: string) => Promise<ResendOtpResult>;
@@ -178,7 +186,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = async (
     email: string,
-    password?: string
+    password?: string,
+    adminOtpPayload?: { adminOtp: string; adminChallengeToken: string }
   ): Promise<AuthActionResult> => {
     try {
       const controller = new AbortController();
@@ -193,6 +202,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({
           email: email.trim().toLowerCase(),
           password: password,
+          ...(adminOtpPayload
+            ? {
+                adminOtp: adminOtpPayload.adminOtp,
+                adminChallengeToken: adminOtpPayload.adminChallengeToken,
+              }
+            : {}),
         }),
       });
       clearTimeout(timeoutId);
@@ -214,7 +229,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) {
         return {
           success: false,
-          error: data.error || 'Invalid email or password. Please create an account first.',
+          error: data.error || 'Invalid email or password.',
+        };
+      }
+
+      if (data.requiresAdminOtp && data.adminChallengeToken) {
+        return {
+          success: false,
+          requiresAdminOtp: true,
+          adminChallengeToken: String(data.adminChallengeToken),
+          maskedEmail: typeof data.maskedEmail === 'string' ? data.maskedEmail : undefined,
+          message: typeof data.message === 'string' ? data.message : undefined,
         };
       }
 

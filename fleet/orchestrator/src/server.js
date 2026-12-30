@@ -54,8 +54,17 @@ export async function createOrchestratorServer(config = {}) {
   const driver = createFleetDriver(config);
   const startedAt = Date.now();
 
+  const allowInsecureNoAuth =
+    String(process.env.ALLOW_INSECURE_NO_AUTH || '').trim().toLowerCase() === 'true';
+
+  if (!apiKey && !allowInsecureNoAuth) {
+    console.warn(
+      '[fleet-orchestrator] WARNING: FLEET_API_KEY / WORKER_API_KEY is not set. Protected endpoints will reject all requests (fail-closed).'
+    );
+  }
+
   const isAuthorized = (req) => {
-    if (!apiKey) return true;
+    if (!apiKey) return allowInsecureNoAuth;
     return safeEqual(extractBearerToken(req), apiKey);
   };
 

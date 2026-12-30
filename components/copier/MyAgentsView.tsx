@@ -40,6 +40,7 @@ interface CopierAccountItem {
   leverage?: number;
   connectedTraderName?: string | null;
   connectedStrategyTitle?: string | null;
+  connectedSubscriptionId?: string | null;
   status?: string;
   fleetStatus?: string;
   fleetLiveRunning?: boolean;
@@ -246,16 +247,22 @@ export default function MyAgentsView() {
     // Multiple active agents can share the same MT5 account (Option 1)
     for (const sub of activeSubs) {
       usedSubIds.add(sub.id);
+      const subLogin = String(sub.mt5Login || '').trim();
+      const subServer = String(sub.mt5Server || '').trim().toLowerCase();
       const matchedAcc =
         accounts.find(
           (a) =>
-            a.login === sub.mt5Login &&
-            a.server.toLowerCase() === sub.mt5Server.toLowerCase()
+            String(a.login || '').trim() === subLogin &&
+            String(a.server || '').trim().toLowerCase() === subServer
         ) ||
-        accounts.find((a) => a.login === sub.mt5Login) ||
         accounts.find(
-          (a) => !usedAccIds.has(a.id) && a.connectedTraderName === sub.traderName
-        );
+          (a) => subLogin && String(a.login || '').trim() === subLogin
+        ) ||
+        accounts.find(
+          (a) => a.connectedSubscriptionId && String(a.connectedSubscriptionId) === String(sub.id)
+        ) ||
+        accounts.find((a) => a.connectedTraderName === sub.traderName) ||
+        (accounts.length === 1 ? accounts[0] : undefined);
       if (matchedAcc) usedAccIds.add(matchedAcc.id);
 
       const relPositions = openPositions.filter(
@@ -716,12 +723,13 @@ export default function MyAgentsView() {
                               Settings
                             </Link>
                           ) : (
-                            <Link
-                              href="/wallet"
-                              className="inline-flex h-11 items-center justify-center rounded-full border border-[#DDD7C8] bg-white text-xs font-extrabold text-[#111614] transition-colors hover:border-[#0B5B37]/45 hover:text-[#0B5B37]"
+                            <button
+                              type="button"
+                              onClick={() => setShowAddModal(true)}
+                              className="inline-flex h-11 items-center justify-center rounded-full border border-[#DDD7C8] bg-white text-xs font-extrabold text-[#111614] transition-colors hover:border-[#0B5B37]/45 hover:text-[#0B5B37] cursor-pointer"
                             >
-                              Settings
-                            </Link>
+                              Connect MT5
+                            </button>
                           )}
                         </div>
                       </div>

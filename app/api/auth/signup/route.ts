@@ -9,18 +9,43 @@ import {
   hashOtp,
   sendVerificationOtpEmail,
 } from '@/lib/email';
+import {
+  enforceRateLimits,
+  getClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit';
 import { UserRole } from '@/types';
 
 async function handlePOST(req: NextRequest) {
   try {
+    const clientIp = getClientIp(req);
+    const rateCheck = await enforceRateLimits([
+      {
+        scope: 'auth_signup_ip',
+        identifier: clientIp,
+        maxRequests: 6,
+        windowSeconds: 15 * 60,
+      },
+    ]);
+    if (!rateCheck.allowed) {
+      return rateLimitExceededResponse(rateCheck.retryAfterSeconds);
+    }
+
     await connectToDatabase();
 
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
     const { name, email, password, role, mt5Server, mt5Login, mt5Password } = body;
 
     if (!name || !email || !password || !role) {
       return NextResponse.json(
         { error: 'Name, email, password, and role are required' },
+        { status: 400 }
+      );
+    }
+
+    if (String(password).length < 8) {
+      return NextResponse.json(
+        { error: 'Password must be at least 8 characters long.' },
         { status: 400 }
       );
     }

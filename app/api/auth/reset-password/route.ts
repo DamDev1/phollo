@@ -4,6 +4,11 @@ import connectToDatabase from '@/lib/mongodb';
 import User from '@/models/User';
 import { hashPassword } from '@/lib/auth';
 import { verifyOtpHash } from '@/lib/email';
+import {
+  enforceRateLimits,
+  getClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit';
 
 async function handlePOST(req: NextRequest) {
   try {
@@ -21,11 +26,29 @@ async function handlePOST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (newPassword.length < 6) {
+    if (newPassword.length < 8) {
       return NextResponse.json(
-        { error: 'New password must be at least 6 characters.' },
+        { error: 'New password must be at least 8 characters.' },
         { status: 400 }
       );
+    }
+
+    const rateCheck = await enforceRateLimits([
+      {
+        scope: 'auth_reset_ip',
+        identifier: getClientIp(req),
+        maxRequests: 8,
+        windowSeconds: 15 * 60,
+      },
+      {
+        scope: 'auth_reset_email',
+        identifier: email,
+        maxRequests: 5,
+        windowSeconds: 15 * 60,
+      },
+    ]);
+    if (!rateCheck.allowed) {
+      return rateLimitExceededResponse(rateCheck.retryAfterSeconds);
     }
 
     await connectToDatabase();

@@ -7,6 +7,11 @@ import {
   hashOtp,
   sendPasswordResetOtpEmail,
 } from '@/lib/email';
+import {
+  enforceRateLimits,
+  getClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit';
 
 async function handlePOST(req: NextRequest) {
   try {
@@ -18,6 +23,24 @@ async function handlePOST(req: NextRequest) {
         { error: 'Please enter a valid email address.' },
         { status: 400 }
       );
+    }
+
+    const rateCheck = await enforceRateLimits([
+      {
+        scope: 'auth_forgot_ip',
+        identifier: getClientIp(req),
+        maxRequests: 5,
+        windowSeconds: 15 * 60,
+      },
+      {
+        scope: 'auth_forgot_email',
+        identifier: email,
+        maxRequests: 3,
+        windowSeconds: 15 * 60,
+      },
+    ]);
+    if (!rateCheck.allowed) {
+      return rateLimitExceededResponse(rateCheck.retryAfterSeconds);
     }
 
     await connectToDatabase();

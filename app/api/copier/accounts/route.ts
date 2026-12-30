@@ -65,35 +65,59 @@ async function handleGET(req: NextRequest) {
       void ensureUserFleetRoomsRunning(decoded.userId, decoded.role).catch(() => null);
     }
 
-    // 2. Auto-seed from existing subscriptions/user.mt5Account if CopierAccount is empty
-    if (accounts.length === 0) {
-      const activeSubs = await Subscription.find({
-        copierUserId: decoded.userId,
-        mt5Login: { $exists: true, $ne: 'Pending MT5 setup' },
-      }).lean();
+    // 2. Auto-seed any missing CopierAccount records from active subscriptions (or user.mt5Account if empty)
+    const activeSubsForSeed = await Subscription.find({
+      copierUserId: decoded.userId,
+      status: 'ACTIVE',
+      mt5Login: { $exists: true, $ne: 'Pending MT5 setup' },
+    }).lean();
 
+    const hasAccountMatch = (login: string, server: string) => {
+      const cleanLogin = String(login || '').trim();
+      const cleanServer = String(server || '').trim().toLowerCase();
+      return accounts.some(
+        (a) =>
+          String(a.login || '').trim() === cleanLogin &&
+          String(a.server || '').trim().toLowerCase() === cleanServer
+      );
+    };
+
+    const missingSubs = activeSubsForSeed.filter(
+      (sub) => sub.mt5Login && sub.mt5Server && !hasAccountMatch(sub.mt5Login, sub.mt5Server)
+    );
+    const shouldSeedUserPrimary =
+      accounts.length === 0 && Boolean(user.mt5Account?.login && user.mt5Account?.server);
+
+    if (missingSubs.length > 0 || shouldSeedUserPrimary) {
       const snapshotCollection = mongoose.connection.db?.collection('copier_snapshots');
       const userSnap = await snapshotCollection?.findOne({
         copierUserId: new mongoose.Types.ObjectId(decoded.userId),
       });
 
-      for (const sub of activeSubs) {
+      const seededKeys = new Set<string>();
+      for (const sub of missingSubs) {
+        const cleanLogin = String(sub.mt5Login || '').trim();
+        const cleanServer = String(sub.mt5Server || '').trim();
+        const key = `${cleanLogin}|${cleanServer.toLowerCase()}`;
+        if (!cleanLogin || !cleanServer || seededKeys.has(key)) continue;
+        seededKeys.add(key);
+
         try {
           const subSnap = (await snapshotCollection?.findOne({
             copierUserId: new mongoose.Types.ObjectId(decoded.userId),
-            copierLogin: String(sub.mt5Login),
+            copierLogin: cleanLogin,
           })) || userSnap;
 
           await CopierAccount.create({
             userId: decoded.userId,
-            accountName: `${sub.mt5Server} Account`,
-            server: sub.mt5Server,
-            login: sub.mt5Login,
+            accountName: `${cleanServer} Account`,
+            server: cleanServer,
+            login: cleanLogin,
             encryptedPassword: sub.encryptedPassword,
             iv: sub.iv,
             tag: sub.tag,
-            balance: subSnap?.balance ?? user.mt5Account?.balance ?? 0,
-            equity: subSnap?.equity ?? user.mt5Account?.equity ?? 0,
+            balance: subSnap?.balance ?? sub.currentBalance ?? user.mt5Account?.balance ?? 0,
+            equity: subSnap?.equity ?? sub.currentEquity ?? user.mt5Account?.equity ?? 0,
             marginFree: subSnap?.marginFree ?? user.mt5Account?.marginFree ?? 0,
             currency: subSnap?.currency ?? user.mt5Account?.currency ?? 'USD',
             leverage: subSnap?.leverage ?? user.mt5Account?.leverage ?? 500,
@@ -108,14 +132,14 @@ async function handleGET(req: NextRequest) {
         }
       }
 
-      // Also check user.mt5Account
-      if (user.mt5Account?.login && user.mt5Account?.server) {
+      // Also check user.mt5Account when user has no copier accounts yet
+      if (shouldSeedUserPrimary && user.mt5Account?.login && user.mt5Account?.server) {
         try {
           await CopierAccount.create({
             userId: decoded.userId,
             accountName: 'Primary MT5 Account',
-            server: user.mt5Account.server,
-            login: user.mt5Account.login,
+            server: String(user.mt5Account.server).trim(),
+            login: String(user.mt5Account.login).trim(),
             encryptedPassword: user.mt5Account.encryptedPassword,
             iv: user.mt5Account.iv,
             tag: user.mt5Account.tag,

@@ -39,3 +39,39 @@ export function verifyToken(token: string): TokenPayload | null {
     return null;
   }
 }
+
+interface AdminOtpChallengePayload {
+  purpose: 'admin_otp_challenge';
+  email: string;
+  otpHash: string;
+}
+
+export function signAdminOtpChallenge(email: string, otpHash: string): string {
+  const payload: AdminOtpChallengePayload = {
+    purpose: 'admin_otp_challenge',
+    email: email.toLowerCase().trim(),
+    otpHash,
+  };
+  return jwt.sign(payload, getJwtSecret(), {
+    expiresIn: '10m',
+  });
+}
+
+export function verifyAdminOtpChallenge(
+  token: string
+): { email: string; otpHash: string } | null {
+  try {
+    const decoded = jwt.verify(token, getJwtSecret()) as Partial<AdminOtpChallengePayload>;
+    if (
+      decoded &&
+      decoded.purpose === 'admin_otp_challenge' &&
+      typeof decoded.email === 'string' &&
+      typeof decoded.otpHash === 'string'
+    ) {
+      return { email: decoded.email, otpHash: decoded.otpHash };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

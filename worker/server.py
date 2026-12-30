@@ -1,6 +1,7 @@
 import os
 import sys
 import json
+import hmac
 import time
 import queue
 import socket
@@ -105,16 +106,26 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Endpoint not found"})
 
     def _is_authorized(self) -> bool:
-        if config.WORKER_API_KEY and config.WORKER_API_KEY.strip():
-            auth_header = self.headers.get('Authorization', '')
-            expected = f"Bearer {config.WORKER_API_KEY.strip()}"
-            if auth_header.strip() != expected:
-                self._send_json(401, {"error": "Unauthorized: Invalid Worker API Key"})
-                return False
+        expected_key = (config.WORKER_API_KEY or '').strip()
+        allow_insecure = os.getenv('ALLOW_INSECURE_NO_AUTH', '').strip().lower() == 'true'
+        if not expected_key:
+            if allow_insecure:
+                return True
+            self._send_json(401, {"error": "Unauthorized: WORKER_API_KEY is not configured"})
+            return False
+
+        auth_header = self.headers.get('Authorization', '').strip()
+        expected = f"Bearer {expected_key}"
+        if not hmac.compare_digest(auth_header.encode('utf-8'), expected.encode('utf-8')):
+            self._send_json(401, {"error": "Unauthorized: Invalid Worker API Key"})
+            return False
         return True
 
     def _read_json_body(self) -> dict:
+        max_bytes = 1024 * 1024
         content_length = int(self.headers.get('Content-Length', 0))
+        if content_length < 0 or content_length > max_bytes:
+            raise ValueError("Request payload too large")
         body_bytes = self.rfile.read(content_length)
         return json.loads(body_bytes.decode('utf-8'))
 

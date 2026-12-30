@@ -123,8 +123,17 @@ export async function createSignalServer(config = {}) {
 
   const startedAt = Date.now();
 
+  const allowInsecureNoAuth =
+    String(process.env.ALLOW_INSECURE_NO_AUTH || '').trim().toLowerCase() === 'true';
+
+  if (!apiKey && !allowInsecureNoAuth) {
+    console.warn(
+      '[signal-server] WARNING: FLEET_API_KEY / WORKER_API_KEY is not set. Global admin/server endpoints will reject all requests (fail-closed).'
+    );
+  }
+
   const isGlobalAuthorized = (req) => {
-    if (!apiKey) return true;
+    if (!apiKey) return allowInsecureNoAuth;
     const token = extractBearerToken(req);
     return safeEqual(token, apiKey);
   };

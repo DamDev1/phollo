@@ -63,15 +63,27 @@ async function handleGET(req: NextRequest, context: RouteContext) {
 
     // 1. Fetch connected strategy/subscription info (supports multiple active agents sharing 1 MT5 account)
     const requestedSubId = req.nextUrl.searchParams.get('subscriptionId')?.trim() || '';
-    const activeSubsOnAccount = await Subscription.find({
+    const allUserActiveSubs = await Subscription.find({
       copierUserId: decoded.userId,
       status: 'ACTIVE',
-      mt5Login: account.login,
-      mt5Server: account.server,
     })
       .sort({ createdAt: 1 })
       .populate('strategyId', 'traderName strategyTitle balance gainPercent monthlyPrice')
       .lean();
+
+    const normAccLogin = String(account.login || '').trim();
+    const normAccServer = String(account.server || '').trim().toLowerCase();
+    const activeSubsOnAccount = allUserActiveSubs.filter((s) => {
+      const subLogin = String(s.mt5Login || '').trim();
+      const subServer = String(s.mt5Server || '').trim().toLowerCase();
+      return (
+        (subLogin === normAccLogin && subServer === normAccServer) ||
+        (subLogin === normAccLogin && !subServer) ||
+        (account.connectedSubscriptionId &&
+          String(s._id) === String(account.connectedSubscriptionId)) ||
+        (requestedSubId && String(s._id) === requestedSubId)
+      );
+    });
 
     const formatConnectedTrader = (sub: (typeof activeSubsOnAccount)[number]) => {
       const stratSummary = sub.strategyId as unknown as PopulatedStrategySummary | null;

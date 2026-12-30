@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import AuthForm from './AuthForm';
 import AuthHeader from './AuthHeader';
@@ -36,6 +36,13 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [adminOtpStep, setAdminOtpStep] = useState<{
+    email: string;
+    password: string;
+    challengeToken: string;
+    maskedEmail?: string;
+  } | null>(null);
+  const [adminOtpInput, setAdminOtpInput] = useState('');
 
   const registering = mode === 'register';
 
@@ -67,8 +74,39 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
 
   function handleModeChange(nextMode: 'register' | 'signin') {
     setMode(nextMode);
+    setAdminOtpStep(null);
+    setAdminOtpInput('');
     setStatusMessage('');
     setErrorMessage('');
+  }
+
+  async function handleAdminOtpSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!adminOtpStep) return;
+    setErrorMessage('');
+    setStatusMessage('');
+
+    const cleanCode = adminOtpInput.replace(/\s+/g, '').trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setErrorMessage('Please enter the 6-digit admin security code.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    const result = await login(adminOtpStep.email, adminOtpStep.password, {
+      adminOtp: cleanCode,
+      adminChallengeToken: adminOtpStep.challengeToken,
+    });
+    setIsSubmitting(false);
+
+    if (!result.success) {
+      setErrorMessage(result.error || 'Invalid or expired admin security code.');
+      return;
+    }
+
+    setAdminOtpStep(null);
+    setAdminOtpInput('');
+    router.push('/admin');
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -117,6 +155,20 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
     } else {
       const result = await login(email, password);
       setIsSubmitting(false);
+
+      if (result.requiresAdminOtp && result.adminChallengeToken) {
+        setAdminOtpStep({
+          email,
+          password,
+          challengeToken: result.adminChallengeToken,
+          maskedEmail: result.maskedEmail,
+        });
+        setAdminOtpInput('');
+        setStatusMessage(
+          result.message || 'Enter the 6-digit admin security code sent to your email.'
+        );
+        return;
+      }
 
       if (!result.success) {
         setErrorMessage(result.error || 'Invalid email or password.');
@@ -244,18 +296,80 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
                 )}
               </AnimatePresence>
 
-              <AuthForm
-                key={mode}
-                mode={mode}
-                role={role}
-                passwordVisible={passwordVisible}
-                isSubmitting={isSubmitting}
-                onPasswordVisibilityChange={() =>
-                  setPasswordVisible((visible) => !visible)
-                }
-                onForgotPassword={() => router.push('/forgot-password')}
-                onSubmit={handleSubmit}
-              />
+              {adminOtpStep ? (
+                <form onSubmit={handleAdminOtpSubmit} className="space-y-4">
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-[#D4E7DC] bg-[#E8F4ED] p-3.5 text-xs text-[#0B5B37]">
+                    <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                    <div>
+                      <p className="font-extrabold">Admin 2-step verification</p>
+                      <p className="mt-0.5 text-[#2C5E46]">
+                        Enter the 6-digit code sent to{' '}
+                        <span className="font-bold">
+                          {adminOtpStep.maskedEmail || 'your admin email'}
+                        </span>
+                        .
+                      </p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="admin-otp-code"
+                      className="mb-1.5 block text-xs font-bold text-[#111614]"
+                    >
+                      6-digit security code
+                    </label>
+                    <input
+                      id="admin-otp-code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      value={adminOtpInput}
+                      onChange={(e) =>
+                        setAdminOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))
+                      }
+                      placeholder="000000"
+                      className="h-12 w-full rounded-2xl border border-[#DED8CA] bg-[#FAF7F0] px-4 text-center font-mono-nums text-lg font-extrabold tracking-[0.35em] text-[#111614] outline-none transition-colors focus:border-[#0B5B37] focus:bg-white"
+                      required
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmitting || adminOtpInput.length < 6}
+                    className="flex h-12 w-full items-center justify-center rounded-full bg-[#0B5B37] px-5 text-sm font-extrabold text-white shadow-xs transition-colors hover:bg-[#09472B] disabled:opacity-50 cursor-pointer"
+                  >
+                    {isSubmitting ? 'Verifying...' : 'Verify & Open Admin'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminOtpStep(null);
+                      setAdminOtpInput('');
+                      setErrorMessage('');
+                      setStatusMessage('');
+                    }}
+                    className="w-full text-center text-xs font-bold text-[#525B56] hover:text-[#111614] cursor-pointer"
+                  >
+                    Back to sign in
+                  </button>
+                </form>
+              ) : (
+                <AuthForm
+                  key={mode}
+                  mode={mode}
+                  role={role}
+                  passwordVisible={passwordVisible}
+                  isSubmitting={isSubmitting}
+                  onPasswordVisibilityChange={() =>
+                    setPasswordVisible((visible) => !visible)
+                  }
+                  onForgotPassword={() => router.push('/forgot-password')}
+                  onSubmit={handleSubmit}
+                />
+              )}
 
               {statusMessage && (
                 <p

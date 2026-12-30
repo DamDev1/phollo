@@ -8,6 +8,11 @@ import {
   hashOtp,
   sendVerificationOtpEmail,
 } from '@/lib/email';
+import {
+  enforceRateLimits,
+  getClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit';
 
 async function handlePOST(req: NextRequest) {
   try {
@@ -27,6 +32,24 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
+    const rateCheck = await enforceRateLimits([
+      {
+        scope: 'auth_resend_ip',
+        identifier: getClientIp(req),
+        maxRequests: 5,
+        windowSeconds: 15 * 60,
+      },
+      {
+        scope: 'auth_resend_target',
+        identifier: payload?.email || rawEmail,
+        maxRequests: 3,
+        windowSeconds: 15 * 60,
+      },
+    ]);
+    if (!rateCheck.allowed) {
+      return rateLimitExceededResponse(rateCheck.retryAfterSeconds);
+    }
+
     await connectToDatabase();
 
     const user = payload
@@ -34,7 +57,10 @@ async function handlePOST(req: NextRequest) {
       : await User.findOne({ email: rawEmail });
 
     if (!user) {
-      return NextResponse.json({ error: 'No account found for that email.' }, { status: 404 });
+      return NextResponse.json({
+        success: true,
+        message: 'If an unverified account exists for that email, a new 6-digit code has been sent.',
+      });
     }
 
     if (user.isSuspended) {

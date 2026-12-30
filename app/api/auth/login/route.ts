@@ -3,12 +3,36 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import connectToDatabase from '@/lib/mongodb';
 import User from '@/models/User';
-import { comparePassword, hashPassword, signToken } from '@/lib/auth';
+import {
+  comparePassword,
+  hashPassword,
+  signAdminOtpChallenge,
+  signToken,
+  verifyAdminOtpChallenge,
+} from '@/lib/auth';
 import {
   generateSixDigitOtp,
   hashOtp,
+  sendAdminLoginOtpEmail,
   sendVerificationOtpEmail,
+  verifyOtpHash,
 } from '@/lib/email';
+import {
+  enforceRateLimits,
+  getClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit';
+
+// Pre-computed dummy bcrypt hash so non-existent emails take similar time to real password checks
+const DUMMY_BCRYPT_HASH =
+  '$2b$12$C6UzMDM.H6dfI/f/IKcEeO9Y7vM9N6W1F3oK0d7z6qK0W5mM8e2iW';
+
+function maskEmailAddress(email: string): string {
+  const [local = '', domain = ''] = email.split('@');
+  if (!domain) return '***';
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}${'•'.repeat(Math.max(2, local.length - visible.length))}@${domain}`;
+}
 
 function safeStringEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');
@@ -19,8 +43,8 @@ function safeStringEqual(a: string, b: string): boolean {
 
 async function handlePOST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { email, password } = body;
+    const body = await req.json().catch(() => ({}));
+    const { email, password, adminOtp, adminChallengeToken } = body;
 
     if (!email || !password) {
       return NextResponse.json(
@@ -29,7 +53,26 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const clientIp = getClientIp(req);
+
+    const rateCheck = await enforceRateLimits([
+      {
+        scope: 'auth_login_ip',
+        identifier: clientIp,
+        maxRequests: 12,
+        windowSeconds: 15 * 60,
+      },
+      {
+        scope: 'auth_login_email',
+        identifier: normalizedEmail,
+        maxRequests: 8,
+        windowSeconds: 15 * 60,
+      },
+    ]);
+    if (!rateCheck.allowed) {
+      return rateLimitExceededResponse(rateCheck.retryAfterSeconds);
+    }
 
     // 1. Check dedicated Admin credentials only when explicitly configured via env
     const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase().trim();
@@ -41,6 +84,51 @@ async function handlePOST(req: NextRequest) {
       normalizedEmail === adminEmail &&
       safeStringEqual(String(password), adminPassword)
     ) {
+      const requireAdminOtp = process.env.ADMIN_REQUIRE_OTP?.trim().toLowerCase() === 'true';
+      if (requireAdminOtp) {
+        const otpDestination = process.env.ADMIN_OTP_EMAIL?.trim() || adminEmail;
+        const cleanAdminOtp = String(adminOtp || '').replace(/\s+/g, '').trim();
+        const cleanChallenge = typeof adminChallengeToken === 'string' ? adminChallengeToken.trim() : '';
+
+        if (!cleanAdminOtp || !cleanChallenge) {
+          const otp = generateSixDigitOtp();
+          const challenge = signAdminOtpChallenge(adminEmail, hashOtp(otp));
+          const sent = await sendAdminLoginOtpEmail({
+            to: otpDestination,
+            otp,
+            ipAddress: clientIp,
+          });
+          if (!sent.delivered) {
+            return NextResponse.json(
+              {
+                error:
+                  'Admin 2FA code could not be emailed. Check RESEND_API_KEY and ADMIN_OTP_EMAIL configuration.',
+              },
+              { status: 503 }
+            );
+          }
+
+          return NextResponse.json({
+            success: false,
+            requiresAdminOtp: true,
+            adminChallengeToken: challenge,
+            maskedEmail: maskEmailAddress(otpDestination),
+            message: `Enter the 6-digit security code sent to ${maskEmailAddress(otpDestination)}.`,
+          });
+        }
+
+        const verifiedChallenge = verifyAdminOtpChallenge(cleanChallenge);
+        if (
+          !verifiedChallenge ||
+          verifiedChallenge.email !== adminEmail ||
+          !verifyOtpHash(cleanAdminOtp, verifiedChallenge.otpHash)
+        ) {
+          return NextResponse.json(
+            { error: 'Invalid or expired admin security code. Please try again.' },
+            { status: 401 }
+          );
+        }
+      }
       let adminId = 'admin_master';
       let adminName = 'Platform Admin';
 
@@ -103,17 +191,19 @@ async function handlePOST(req: NextRequest) {
       await connectToDatabase();
     } catch {
       return NextResponse.json(
-        { error: 'Database is not connected. Please verify your MONGODB_URI in .env.local to access your real account.' },
+        { error: 'Service temporarily unavailable. Please try again shortly.' },
         { status: 503 }
       );
     }
 
     const user = await User.findOne({ email: normalizedEmail }).select('+password');
 
-    if (!user) {
+    if (!user || !user.password) {
+      // Mitigate timing-based email enumeration
+      await comparePassword(String(password), DUMMY_BCRYPT_HASH).catch(() => false);
       return NextResponse.json(
-        { error: 'No account found with this email. Please create an account first.' },
-        { status: 404 }
+        { error: 'Invalid email or password.' },
+        { status: 401 }
       );
     }
 
@@ -124,17 +214,10 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
-    if (!user.password) {
-      return NextResponse.json(
-        { error: 'Account credentials invalid. Please reset your password.' },
-        { status: 401 }
-      );
-    }
-
-    const isMatch = await comparePassword(password, user.password);
+    const isMatch = await comparePassword(String(password), user.password);
     if (!isMatch) {
       return NextResponse.json(
-        { error: 'Incorrect password. Please try again.' },
+        { error: 'Invalid email or password.' },
         { status: 401 }
       );
     }
