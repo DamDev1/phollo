@@ -851,6 +851,46 @@ export async function sendPlatformUpdateBroadcast(params: {
   };
 }
 
+export async function sendAdminTwoFactorEmailOtp(params: {
+  to: string;
+  otp: string;
+  ipAddress?: string;
+}): Promise<SendEmailResult> {
+  const cleanIp =
+    params.ipAddress && params.ipAddress !== 'unknown'
+      ? params.ipAddress
+      : 'Unavailable';
+  const html = wrapEmailLayout({
+    eyebrow: 'Admin 2FA Backup',
+    heading: 'Your Admin sign-in code',
+    subtitle: 'Use this one-time backup code within 10 minutes to finish signing in.',
+    preheader: `Your Phollo Admin 2FA code is ${params.otp}. Valid for 10 minutes.`,
+    bodyHtml: `
+      <p style="margin: 0 0 16px 0;">
+        A backup email code was requested to complete your Phollo Admin sign-in. Enter this 6-digit code:
+      </p>
+      <div style="margin: 18px 0; padding: 20px; text-align: center; border-radius: 18px; background-color: #FAF7F0; border: 1.5px dashed #0B5B37;">
+        <div style="font-family: ${MONO_FONT_STACK}; font-size: 32px; font-weight: 800; letter-spacing: 0.28em; color: #0B5B37;">
+          ${escapeHtml(params.otp)}
+        </div>
+        <div style="margin-top: 8px; font-size: 12px; color: #5F6862;">
+          Valid for 10 minutes &middot; Request IP: ${escapeHtml(cleanIp)}
+        </div>
+      </div>
+      <p style="margin: 14px 0 0 0; font-size: 12.5px; color: #5F6862;">
+        If you did not request this code, update your Admin password right away.
+      </p>
+    `,
+  });
+
+  return sendEmail({
+    to: params.to,
+    subject: `${params.otp} is your Phollo Admin backup code`,
+    html,
+    text: `Your Phollo Admin backup sign-in code is: ${params.otp}\n\nValid for 10 minutes.\nRequest IP: ${cleanIp}\n\nIf you did not request this, change your Admin password immediately.`,
+  });
+}
+
 export async function sendAdminLoginOtpEmail(params: {
   to: string;
   otp: string;

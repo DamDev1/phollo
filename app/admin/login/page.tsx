@@ -26,11 +26,14 @@ export default function AdminLoginPage() {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [infoNotice, setInfoNotice] = useState('');
   const [adminOtpStep, setAdminOtpStep] = useState<{
     challengeToken: string;
     maskedEmail?: string;
+    emailSent?: boolean;
   } | null>(null);
   const [adminOtpInput, setAdminOtpInput] = useState('');
+  const [sendingBackup, setSendingBackup] = useState(false);
 
   useEffect(() => {
     if (!isLoading && user?.role === 'ADMIN') {
@@ -41,6 +44,7 @@ export default function AdminLoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfoNotice('');
     if (!email || !password) {
       setError('Please enter your Admin email and password.');
       return;
@@ -50,9 +54,9 @@ export default function AdminLoginPage() {
     const result = await login(email, password);
     setLoading(false);
 
-    if (result.requiresAdminOtp && result.adminChallengeToken) {
+    if (result.requiresTwoFactor && result.twoFactorChallengeToken) {
       setAdminOtpStep({
-        challengeToken: result.adminChallengeToken,
+        challengeToken: result.twoFactorChallengeToken,
         maskedEmail: result.maskedEmail,
       });
       setAdminOtpInput('');
@@ -79,6 +83,7 @@ export default function AdminLoginPage() {
     e.preventDefault();
     if (!adminOtpStep) return;
     setError('');
+    setInfoNotice('');
 
     const cleanCode = adminOtpInput.replace(/\s+/g, '').trim();
     if (!/^\d{6}$/.test(cleanCode)) {
@@ -88,8 +93,8 @@ export default function AdminLoginPage() {
 
     setLoading(true);
     const result = await login(email, password, {
-      adminOtp: cleanCode,
-      adminChallengeToken: adminOtpStep.challengeToken,
+      twoFactorCode: cleanCode,
+      twoFactorChallengeToken: adminOtpStep.challengeToken,
     });
     setLoading(false);
 
@@ -109,6 +114,44 @@ export default function AdminLoginPage() {
     setAdminOtpStep(null);
     setAdminOtpInput('');
     router.push('/admin');
+  };
+
+  const handleSendBackupEmail = async () => {
+    if (!adminOtpStep || sendingBackup) return;
+    setError('');
+    setInfoNotice('');
+    setSendingBackup(true);
+    try {
+      const res = await fetch('/api/auth/admin-2fa-fallback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          twoFactorChallengeToken: adminOtpStep.challengeToken,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.twoFactorChallengeToken) {
+        setError(data.error || 'Could not email backup code.');
+        return;
+      }
+      setAdminOtpStep((prev) =>
+        prev
+          ? {
+              ...prev,
+              challengeToken: String(data.twoFactorChallengeToken),
+              maskedEmail: data.maskedEmail || prev.maskedEmail,
+              emailSent: true,
+            }
+          : null
+      );
+      setInfoNotice(
+        data.message || 'Backup 6-digit code emailed to your admin inbox.'
+      );
+    } catch {
+      setError('Network error while sending backup email code.');
+    } finally {
+      setSendingBackup(false);
+    }
   };
 
   if (isLoading || user?.role === 'ADMIN') {
@@ -195,21 +238,25 @@ export default function AdminLoginPage() {
                     <div>
                       <p className="font-extrabold">Admin 2-step verification</p>
                       <p className="mt-0.5 text-[#2C5E46]">
-                        Enter the 6-digit code sent to{' '}
-                        <span className="font-bold">
-                          {adminOtpStep.maskedEmail || 'your admin email'}
-                        </span>
-                        .
+                        {adminOtpStep.emailSent
+                          ? `Enter the 6-digit backup code emailed to ${adminOtpStep.maskedEmail || 'your admin inbox'} (or your Authenticator app code).`
+                          : 'Open Google Authenticator or Authy and enter your 6-digit Phollo Admin code.'}
                       </p>
                     </div>
                   </div>
+
+                  {infoNotice && (
+                    <div className="rounded-2xl border border-[#CFE3D6] bg-[#E3F1E8] px-3.5 py-2.5 text-xs font-semibold text-[#0B5B37]">
+                      {infoNotice}
+                    </div>
+                  )}
 
                   <div>
                     <label
                       htmlFor="admin-portal-otp"
                       className="mb-1.5 block text-xs font-bold text-[#111614]"
                     >
-                      6-digit security code
+                      6-digit code
                     </label>
                     <input
                       id="admin-portal-otp"
@@ -236,17 +283,30 @@ export default function AdminLoginPage() {
                     {loading ? 'Verifying...' : 'Verify & Open Admin'}
                   </motion.button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdminOtpStep(null);
-                      setAdminOtpInput('');
-                      setError('');
-                    }}
-                    className="w-full text-center text-xs font-bold text-[#525B56] hover:text-[#111614] cursor-pointer"
-                  >
-                    Back to sign in
-                  </button>
+                  <div className="flex flex-col items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={sendingBackup}
+                      onClick={() => void handleSendBackupEmail()}
+                      className="text-xs font-bold text-[#0B5B37] hover:underline disabled:opacity-50 cursor-pointer"
+                    >
+                      {sendingBackup
+                        ? 'Sending backup code...'
+                        : `Lost your phone? Email code to ${adminOtpStep.maskedEmail || 'phollo@phollo.app'}`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminOtpStep(null);
+                        setAdminOtpInput('');
+                        setError('');
+                        setInfoNotice('');
+                      }}
+                      className="text-xs font-bold text-[#525B56] hover:text-[#111614] cursor-pointer"
+                    >
+                      Back to sign in
+                    </button>
+                  </div>
                 </form>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-4">

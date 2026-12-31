@@ -41,8 +41,10 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
     password: string;
     challengeToken: string;
     maskedEmail?: string;
+    emailSent?: boolean;
   } | null>(null);
   const [adminOtpInput, setAdminOtpInput] = useState('');
+  const [sendingEmailBackup, setSendingEmailBackup] = useState(false);
 
   const registering = mode === 'register';
 
@@ -88,25 +90,63 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
 
     const cleanCode = adminOtpInput.replace(/\s+/g, '').trim();
     if (!/^\d{6}$/.test(cleanCode)) {
-      setErrorMessage('Please enter the 6-digit admin security code.');
+      setErrorMessage('Please enter the 6-digit security code.');
       return;
     }
 
     setIsSubmitting(true);
     const result = await login(adminOtpStep.email, adminOtpStep.password, {
-      adminOtp: cleanCode,
-      adminChallengeToken: adminOtpStep.challengeToken,
+      twoFactorCode: cleanCode,
+      twoFactorChallengeToken: adminOtpStep.challengeToken,
     });
     setIsSubmitting(false);
 
     if (!result.success) {
-      setErrorMessage(result.error || 'Invalid or expired admin security code.');
+      setErrorMessage(result.error || 'Invalid or expired security code.');
       return;
     }
 
     setAdminOtpStep(null);
     setAdminOtpInput('');
     router.push('/admin');
+  }
+
+  async function handleRequestAdminEmailBackup() {
+    if (!adminOtpStep || sendingEmailBackup) return;
+    setErrorMessage('');
+    setStatusMessage('');
+    setSendingEmailBackup(true);
+    try {
+      const res = await fetch('/api/auth/admin-2fa-fallback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          twoFactorChallengeToken: adminOtpStep.challengeToken,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.twoFactorChallengeToken) {
+        setErrorMessage(data.error || 'Could not send backup code by email.');
+        return;
+      }
+      setAdminOtpStep((prev) =>
+        prev
+          ? {
+            ...prev,
+            challengeToken: String(data.twoFactorChallengeToken),
+            maskedEmail: data.maskedEmail || prev.maskedEmail,
+            emailSent: true,
+          }
+          : null
+      );
+      setStatusMessage(
+        data.message || 'A 6-digit backup code has been sent to your admin email.'
+      );
+    } catch {
+      setErrorMessage('Network error while sending backup email code.');
+    } finally {
+      setSendingEmailBackup(false);
+    }
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -156,16 +196,17 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
       const result = await login(email, password);
       setIsSubmitting(false);
 
-      if (result.requiresAdminOtp && result.adminChallengeToken) {
+      if (result.requiresTwoFactor && result.twoFactorChallengeToken) {
         setAdminOtpStep({
           email,
           password,
-          challengeToken: result.adminChallengeToken,
+          challengeToken: result.twoFactorChallengeToken,
           maskedEmail: result.maskedEmail,
         });
         setAdminOtpInput('');
         setStatusMessage(
-          result.message || 'Enter the 6-digit admin security code sent to your email.'
+          result.message ||
+          'Enter the 6-digit code from your Authenticator app to open Admin.'
         );
         return;
       }
@@ -238,9 +279,8 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
                       role="tab"
                       aria-selected={active}
                       onClick={() => handleModeChange(tab.key)}
-                      className={`relative h-9 rounded-full text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B5B37] cursor-pointer ${
-                        active ? 'text-white' : 'text-[#525B56] hover:text-[#111614]'
-                      }`}
+                      className={`relative h-9 rounded-full text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B5B37] cursor-pointer ${active ? 'text-white' : 'text-[#525B56] hover:text-[#111614]'
+                        }`}
                     >
                       {active && (
                         <motion.span
@@ -303,11 +343,9 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
                     <div>
                       <p className="font-extrabold">Admin 2-step verification</p>
                       <p className="mt-0.5 text-[#2C5E46]">
-                        Enter the 6-digit code sent to{' '}
-                        <span className="font-bold">
-                          {adminOtpStep.maskedEmail || 'your admin email'}
-                        </span>
-                        .
+                        {adminOtpStep.emailSent
+                          ? `Enter the 6-digit backup code emailed to ${adminOtpStep.maskedEmail || 'your admin inbox'} (or your Authenticator app code).`
+                          : 'Open Google Authenticator or Authy and enter your 6-digit Phollo Admin code.'}
                       </p>
                     </div>
                   </div>
@@ -317,7 +355,7 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
                       htmlFor="admin-otp-code"
                       className="mb-1.5 block text-xs font-bold text-[#111614]"
                     >
-                      6-digit security code
+                      6-digit code
                     </label>
                     <input
                       id="admin-otp-code"
@@ -343,18 +381,30 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
                     {isSubmitting ? 'Verifying...' : 'Verify & Open Admin'}
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdminOtpStep(null);
-                      setAdminOtpInput('');
-                      setErrorMessage('');
-                      setStatusMessage('');
-                    }}
-                    className="w-full text-center text-xs font-bold text-[#525B56] hover:text-[#111614] cursor-pointer"
-                  >
-                    Back to sign in
-                  </button>
+                  <div className="flex flex-col items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={sendingEmailBackup}
+                      onClick={() => void handleRequestAdminEmailBackup()}
+                      className="text-xs font-bold text-[#0B5B37] hover:underline disabled:opacity-50 cursor-pointer"
+                    >
+                      {sendingEmailBackup
+                        ? 'Sending backup code...'
+                        : `Lost your phone? Email code to ${adminOtpStep.maskedEmail || 'admin inbox'}`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminOtpStep(null);
+                        setAdminOtpInput('');
+                        setErrorMessage('');
+                        setStatusMessage('');
+                      }}
+                      className="text-xs font-bold text-[#525B56] hover:text-[#111614] cursor-pointer"
+                    >
+                      Back to sign in
+                    </button>
+                  </div>
                 </form>
               ) : (
                 <AuthForm

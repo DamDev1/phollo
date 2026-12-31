@@ -45,6 +45,7 @@ export default function AdminPortalView() {
   });
   const [refreshing, setRefreshing] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [admin2faEnabled, setAdmin2faEnabled] = useState<boolean | null>(null);
   const [fleetSummary, setFleetSummary] = useState<{
     orchestratorReachable: boolean;
     signalReachable: boolean;
@@ -60,12 +61,19 @@ export default function AdminPortalView() {
 
   const fetchAdminOverview = useCallback(async () => {
     try {
-      const [overviewRes, auditRes] = await Promise.all([
+      const [overviewRes, auditRes, twoFaRes] = await Promise.all([
         fetch('/api/admin/overview', { cache: 'no-store' }),
         fetch('/api/admin/audit?limit=10&pingFleet=1', { cache: 'no-store' }).catch(
           () => null
         ),
+        fetch('/api/admin/security/2fa', { cache: 'no-store' }).catch(() => null),
       ]);
+      if (twoFaRes && twoFaRes.ok) {
+        const twoFaData = await twoFaRes.json().catch(() => null);
+        if (twoFaData && typeof twoFaData.enabled === 'boolean') {
+          setAdmin2faEnabled(twoFaData.enabled);
+        }
+      }
       if (overviewRes.ok) {
         const data = await overviewRes.json();
         if (Array.isArray(data.users)) setUsers(data.users);
@@ -201,6 +209,33 @@ export default function AdminPortalView() {
           </Link>
         </div>
       </div>
+
+      {/* Admin 2FA Setup Reminder Strip (disappears once enabled) */}
+      {admin2faEnabled === false && (
+        <div className="flex flex-col justify-between gap-3 rounded-3xl border border-[#F3D56A] bg-[#FEF9E3] px-5 py-4 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-2xl bg-[#F7C948] text-[#111614]">
+              <ShieldCheck className="size-4.5" />
+            </span>
+            <div className="min-w-0 text-xs">
+              <p className="font-display text-sm font-extrabold text-[#111614]">
+                Admin 2FA is not enabled yet
+              </p>
+              <p className="mt-0.5 leading-relaxed text-[#5E521C]">
+                Link Google Authenticator or Authy to protect payouts, user data,
+                and platform rules with a 6-digit code.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/admin/rules#admin-2fa"
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#0B5B37] px-5 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-[#09472B]"
+          >
+            <span>Set up 2FA now</span>
+            <ArrowRight className="size-3.5" />
+          </Link>
+        </div>
+      )}
 
       {/* Live MT5 / Fleet Alert Strip when any server is down or any MT5 terminal is offline */}
       {fleetSummary &&

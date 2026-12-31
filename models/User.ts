@@ -13,6 +13,13 @@ export interface IUser extends Document {
   emailVerificationExpiresAt?: Date;
   passwordResetOtpHash?: string;
   passwordResetExpiresAt?: Date;
+  twoFactorEnabled?: boolean;
+  twoFactorEnabledAt?: Date;
+  twoFactorSecretEncrypted?: {
+    encrypted: string;
+    iv: string;
+    tag: string;
+  };
   walletBalance: number;
   escrowBalance: number;
   totalWithdrawn: number;
@@ -100,6 +107,21 @@ const UserSchema = new Schema<IUser>(
       type: Date,
       select: false,
     },
+    twoFactorEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    twoFactorEnabledAt: {
+      type: Date,
+    },
+    twoFactorSecretEncrypted: {
+      type: {
+        encrypted: { type: String, required: true },
+        iv: { type: String, required: true },
+        tag: { type: String, required: true },
+      },
+      select: false,
+    },
     walletBalance: {
       type: Number,
       default: 0,
@@ -162,7 +184,8 @@ UserSchema.index({ role: 1, createdAt: -1 }, { name: 'user_role_created' });
 if (
   mongoose.models.User &&
   (!mongoose.models.User.schema.path('emailVerificationOtpHash') ||
-    !mongoose.models.User.schema.path('passwordResetOtpHash'))
+    !mongoose.models.User.schema.path('passwordResetOtpHash') ||
+    !mongoose.models.User.schema.path('twoFactorEnabled'))
 ) {
   delete mongoose.models.User;
 }

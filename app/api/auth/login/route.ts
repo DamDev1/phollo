@@ -6,14 +6,14 @@ import User from '@/models/User';
 import {
   comparePassword,
   hashPassword,
-  signAdminOtpChallenge,
+  signAdminTwoFactorChallenge,
   signToken,
-  verifyAdminOtpChallenge,
+  verifyAdminTwoFactorChallenge,
 } from '@/lib/auth';
+import { decryptPassword } from '@/lib/crypto';
 import {
   generateSixDigitOtp,
   hashOtp,
-  sendAdminLoginOtpEmail,
   sendVerificationOtpEmail,
   verifyOtpHash,
 } from '@/lib/email';
@@ -22,6 +22,7 @@ import {
   getClientIp,
   rateLimitExceededResponse,
 } from '@/lib/rateLimit';
+import { verifyTotpCode } from '@/lib/totp';
 
 // Pre-computed dummy bcrypt hash so non-existent emails take similar time to real password checks
 const DUMMY_BCRYPT_HASH =
@@ -44,7 +45,7 @@ function safeStringEqual(a: string, b: string): boolean {
 async function handlePOST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
-    const { email, password, adminOtp, adminChallengeToken } = body;
+    const { email, password, twoFactorCode, twoFactorChallengeToken } = body;
 
     if (!email || !password) {
       return NextResponse.json(
@@ -74,6 +75,92 @@ async function handlePOST(req: NextRequest) {
       return rateLimitExceededResponse(rateCheck.retryAfterSeconds);
     }
 
+    const verifyAdminTwoFactorIfEnabled = (adminDoc: {
+      _id?: unknown;
+      email: string;
+      name: string;
+      twoFactorEnabled?: boolean;
+      twoFactorSecretEncrypted?: {
+        encrypted?: string;
+        iv?: string;
+        tag?: string;
+      };
+    } | null): NextResponse | null => {
+      if (
+        !adminDoc?.twoFactorEnabled ||
+        !adminDoc.twoFactorSecretEncrypted?.encrypted ||
+        !adminDoc.twoFactorSecretEncrypted.iv ||
+        !adminDoc.twoFactorSecretEncrypted.tag
+      ) {
+        return null;
+      }
+
+      const cleanCode = String(twoFactorCode || '').replace(/\s+/g, '').trim();
+      const cleanChallenge =
+        typeof twoFactorChallengeToken === 'string'
+          ? twoFactorChallengeToken.trim()
+          : '';
+      const maskedEmail = maskEmailAddress(
+        process.env.ADMIN_OTP_EMAIL?.trim() || adminDoc.email
+      );
+
+      if (!cleanCode || !cleanChallenge) {
+        const challenge = signAdminTwoFactorChallenge({
+          userId: String(adminDoc._id || 'admin_master'),
+          email: adminDoc.email,
+          name: adminDoc.name || 'Platform Admin',
+        });
+        return NextResponse.json({
+          success: false,
+          requiresTwoFactor: true,
+          twoFactorChallengeToken: challenge,
+          maskedEmail,
+          message:
+            'Enter the 6-digit code from your Authenticator app to open the Admin Portal.',
+        });
+      }
+
+      const verifiedChallenge = verifyAdminTwoFactorChallenge(cleanChallenge);
+      if (
+        !verifiedChallenge ||
+        verifiedChallenge.email !== adminDoc.email.toLowerCase().trim()
+      ) {
+        return NextResponse.json(
+          { error: '2FA session expired. Please sign in again.' },
+          { status: 401 }
+        );
+      }
+
+      let isTotpValid = false;
+      try {
+        const secret = decryptPassword(
+          adminDoc.twoFactorSecretEncrypted.encrypted,
+          adminDoc.twoFactorSecretEncrypted.iv,
+          adminDoc.twoFactorSecretEncrypted.tag
+        );
+        isTotpValid = verifyTotpCode(secret, cleanCode);
+      } catch {
+        isTotpValid = false;
+      }
+
+      const isEmailFallbackValid = Boolean(
+        verifiedChallenge.emailOtpHash &&
+        verifyOtpHash(cleanCode, verifiedChallenge.emailOtpHash)
+      );
+
+      if (!isTotpValid && !isEmailFallbackValid) {
+        return NextResponse.json(
+          {
+            error:
+              'Invalid 6-digit code. Check your Authenticator app (or request an email backup code).',
+          },
+          { status: 401 }
+        );
+      }
+
+      return null;
+    };
+
     // 1. Check dedicated Admin credentials only when explicitly configured via env
     const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase().trim();
     const adminPassword = process.env.ADMIN_PASSWORD;
@@ -84,57 +171,25 @@ async function handlePOST(req: NextRequest) {
       normalizedEmail === adminEmail &&
       safeStringEqual(String(password), adminPassword)
     ) {
-      const requireAdminOtp = process.env.ADMIN_REQUIRE_OTP?.trim().toLowerCase() === 'true';
-      if (requireAdminOtp) {
-        const otpDestination = process.env.ADMIN_OTP_EMAIL?.trim() || adminEmail;
-        const cleanAdminOtp = String(adminOtp || '').replace(/\s+/g, '').trim();
-        const cleanChallenge = typeof adminChallengeToken === 'string' ? adminChallengeToken.trim() : '';
-
-        if (!cleanAdminOtp || !cleanChallenge) {
-          const otp = generateSixDigitOtp();
-          const challenge = signAdminOtpChallenge(adminEmail, hashOtp(otp));
-          const sent = await sendAdminLoginOtpEmail({
-            to: otpDestination,
-            otp,
-            ipAddress: clientIp,
-          });
-          if (!sent.delivered) {
-            return NextResponse.json(
-              {
-                error:
-                  'Admin 2FA code could not be emailed. Check RESEND_API_KEY and ADMIN_OTP_EMAIL configuration.',
-              },
-              { status: 503 }
-            );
-          }
-
-          return NextResponse.json({
-            success: false,
-            requiresAdminOtp: true,
-            adminChallengeToken: challenge,
-            maskedEmail: maskEmailAddress(otpDestination),
-            message: `Enter the 6-digit security code sent to ${maskEmailAddress(otpDestination)}.`,
-          });
-        }
-
-        const verifiedChallenge = verifyAdminOtpChallenge(cleanChallenge);
-        if (
-          !verifiedChallenge ||
-          verifiedChallenge.email !== adminEmail ||
-          !verifyOtpHash(cleanAdminOtp, verifiedChallenge.otpHash)
-        ) {
-          return NextResponse.json(
-            { error: 'Invalid or expired admin security code. Please try again.' },
-            { status: 401 }
-          );
-        }
-      }
       let adminId = 'admin_master';
       let adminName = 'Platform Admin';
+      let adminUserDoc: {
+        _id?: unknown;
+        email: string;
+        name: string;
+        twoFactorEnabled?: boolean;
+        twoFactorSecretEncrypted?: {
+          encrypted?: string;
+          iv?: string;
+          tag?: string;
+        };
+      } | null = null;
 
       try {
         await connectToDatabase();
-        let adminUser = await User.findOne({ email: adminEmail });
+        let adminUser = await User.findOne({ email: adminEmail }).select(
+          '+twoFactorSecretEncrypted'
+        );
         if (!adminUser) {
           const passwordHash = await hashPassword(adminPassword);
           adminUser = await User.create({
@@ -142,6 +197,7 @@ async function handlePOST(req: NextRequest) {
             email: adminEmail,
             password: passwordHash,
             role: 'ADMIN',
+            emailVerified: true,
           });
         } else if (adminUser.role !== 'ADMIN') {
           adminUser.role = 'ADMIN';
@@ -149,8 +205,14 @@ async function handlePOST(req: NextRequest) {
         }
         adminId = String(adminUser._id);
         adminName = adminUser.name;
+        adminUserDoc = adminUser;
       } catch {
         // Allow Admin login even if MongoDB is temporarily unreachable
+      }
+
+      const twoFactorGate = verifyAdminTwoFactorIfEnabled(adminUserDoc);
+      if (twoFactorGate) {
+        return twoFactorGate;
       }
 
       const token = signToken({
@@ -196,7 +258,9 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
-    const user = await User.findOne({ email: normalizedEmail }).select('+password');
+    const user = await User.findOne({ email: normalizedEmail }).select(
+      '+password +twoFactorSecretEncrypted'
+    );
 
     if (!user || !user.password) {
       // Mitigate timing-based email enumeration
@@ -220,6 +284,13 @@ async function handlePOST(req: NextRequest) {
         { error: 'Invalid email or password.' },
         { status: 401 }
       );
+    }
+
+    if (user.role === 'ADMIN') {
+      const twoFactorGate = verifyAdminTwoFactorIfEnabled(user);
+      if (twoFactorGate) {
+        return twoFactorGate;
+      }
     }
 
     if (!user.emailVerified && user.role !== 'ADMIN') {
@@ -261,11 +332,11 @@ async function handlePOST(req: NextRequest) {
         notifications: user.notifications || [],
         mt5Account: user.mt5Account
           ? {
-              server: user.mt5Account.server,
-              login: user.mt5Account.login,
-              accountType: user.mt5Account.accountType,
-              connectedAt: user.mt5Account.connectedAt?.toISOString(),
-            }
+            server: user.mt5Account.server,
+            login: user.mt5Account.login,
+            accountType: user.mt5Account.accountType,
+            connectedAt: user.mt5Account.connectedAt?.toISOString(),
+          }
           : undefined,
       },
     });

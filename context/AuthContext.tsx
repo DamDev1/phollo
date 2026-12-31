@@ -8,8 +8,8 @@ export interface AuthActionResult {
   success: boolean;
   role?: UserRole;
   requiresVerification?: boolean;
-  requiresAdminOtp?: boolean;
-  adminChallengeToken?: string;
+  requiresTwoFactor?: boolean;
+  twoFactorChallengeToken?: string;
   maskedEmail?: string;
   message?: string;
   error?: string;
@@ -29,7 +29,7 @@ interface AuthContextType {
   login: (
     email: string,
     password?: string,
-    adminOtpPayload?: { adminOtp: string; adminChallengeToken: string }
+    twoFactorPayload?: { twoFactorCode: string; twoFactorChallengeToken: string }
   ) => Promise<AuthActionResult>;
   signup: (data: { name: string; email: string; role: UserRole; password?: string }) => Promise<AuthActionResult>;
   verifyEmail: (otp: string, email?: string) => Promise<AuthActionResult>;
@@ -59,7 +59,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => {
-          try { controller.abort(); } catch {}
+          try { controller.abort(); } catch { }
         }, 25000);
 
         const res = await fetch('/api/auth/me', {
@@ -115,7 +115,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => {
-        try { controller.abort(); } catch {}
+        try { controller.abort(); } catch { }
       }, 30000);
 
       const res = await fetch('/api/auth/signup', {
@@ -187,12 +187,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = async (
     email: string,
     password?: string,
-    adminOtpPayload?: { adminOtp: string; adminChallengeToken: string }
+    twoFactorPayload?: { twoFactorCode: string; twoFactorChallengeToken: string }
   ): Promise<AuthActionResult> => {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => {
-        try { controller.abort(); } catch {}
+        try { controller.abort(); } catch { }
       }, 30000);
 
       const res = await fetch('/api/auth/login', {
@@ -202,10 +202,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({
           email: email.trim().toLowerCase(),
           password: password,
-          ...(adminOtpPayload
+          ...(twoFactorPayload
             ? {
-                adminOtp: adminOtpPayload.adminOtp,
-                adminChallengeToken: adminOtpPayload.adminChallengeToken,
+                twoFactorCode: twoFactorPayload.twoFactorCode,
+                twoFactorChallengeToken: twoFactorPayload.twoFactorChallengeToken,
               }
             : {}),
         }),
@@ -233,11 +233,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      if (data.requiresAdminOtp && data.adminChallengeToken) {
+      if (data.requiresTwoFactor && data.twoFactorChallengeToken) {
         return {
           success: false,
-          requiresAdminOtp: true,
-          adminChallengeToken: String(data.adminChallengeToken),
+          requiresTwoFactor: true,
+          twoFactorChallengeToken: String(data.twoFactorChallengeToken),
           maskedEmail: typeof data.maskedEmail === 'string' ? data.maskedEmail : undefined,
           message: typeof data.message === 'string' ? data.message : undefined,
         };

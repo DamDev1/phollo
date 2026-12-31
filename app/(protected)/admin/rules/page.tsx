@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import AdminShell from '@/components/admin/AdminShell';
+import AdminTwoFactorCard from '@/components/admin/AdminTwoFactorCard';
 import { Spinner } from '@/components/ui';
 import { AnnouncementTone, PlatformSettingsConfig } from '@/types';
 
@@ -226,13 +227,16 @@ export default function AdminPlatformRulesPage() {
           </nav>
 
           <h1 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-[#111614] sm:text-3xl">
-            Platform Rules &amp; Update Notices
+            Platform Rules &amp; Security
           </h1>
           <p className="mt-1 text-xs text-[#5F6862] sm:text-sm">
-            Broadcast upcoming update banners to all users and configure fee
-            splits, copier limits, and verification thresholds.
+            Protect Admin access with 2FA, broadcast update notices, and
+            configure fee splits, copier limits, and verification thresholds.
           </p>
         </div>
+
+        {/* Admin 2FA (Google Authenticator / Authy) */}
+        <AdminTwoFactorCard />
 
         {/* Feedback Banner */}
         {feedback && (
