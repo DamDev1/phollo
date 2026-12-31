@@ -62,7 +62,7 @@ function normalizePositionsForClient(positions, copierLogin) {
   return positions.map((pos) => {
     const ticket = Number(pos.ticket || 0);
     const openPrice = Number(pos.openPrice || 0);
-    const isAlphaSync = Boolean(pos.isAlphaSync);
+    const isPholloSync = Boolean(pos.isPholloSync ?? pos.isAlphaSync);
     return {
       id: String(ticket),
       ticket,
@@ -73,9 +73,9 @@ function normalizePositionsForClient(positions, copierLogin) {
       openPrice,
       currentPrice: Number(pos.currentPrice || openPrice),
       floatingProfit: Number(Number(pos.floatingProfit || 0).toFixed(2)),
-      isAlphaSync,
-      source: isAlphaSync ? 'ALPHASYNC' : 'MANUAL',
-      traderName: pos.traderName || (isAlphaSync ? 'Master Trader' : 'Personal Manual Trade'),
+      isPholloSync,
+      source: isPholloSync ? 'PHOLLOSYNC' : 'MANUAL',
+      traderName: pos.traderName || (isPholloSync ? 'Master Trader' : 'Personal Manual Trade'),
       magic: Number(pos.magic || 0),
       comment: String(pos.comment || ''),
       openTime: formatIsoSpace(pos.openTime),

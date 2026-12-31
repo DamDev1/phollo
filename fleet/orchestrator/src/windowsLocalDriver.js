@@ -74,21 +74,27 @@ export function findBestServersDat(mt5SourceDir) {
   const appDataRoot = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
   const terminalRoot = path.join(appDataRoot, 'MetaQuotes', 'Terminal');
 
-  try {
-    const entries = fs.readdirSync(terminalRoot, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const srvPath = path.join(terminalRoot, entry.name, 'config', 'servers.dat');
-      if (fs.existsSync(srvPath)) {
-        const stat = fs.statSync(srvPath);
-        candidates.push({ file: srvPath, mtimeMs: stat.mtimeMs });
+  const scanTerminalRoot = (rootDir) => {
+    try {
+      const entries = fs.readdirSync(rootDir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const srvPath = path.join(rootDir, entry.name, 'config', 'servers.dat');
+        if (fs.existsSync(srvPath)) {
+          const stat = fs.statSync(srvPath);
+          candidates.push({ file: srvPath, mtimeMs: stat.mtimeMs, size: stat.size });
+        }
       }
+    } catch {
+      // ignore missing directory
     }
-  } catch {
-    // ignore missing AppData Terminal directory
-  }
+  };
 
-  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  scanTerminalRoot(terminalRoot);
+  // Also scan primary local rooms (helps secondary Windows user sessions inherit synced broker servers)
+  scanTerminalRoot(path.join(REPO_ROOT, 'fleet', '.local-rooms'));
+
+  candidates.sort((a, b) => (b.size - a.size) || (b.mtimeMs - a.mtimeMs));
   if (candidates.length > 0) {
     return candidates[0].file;
   }
@@ -191,7 +197,7 @@ function buildCommonIni(signalServerUrl) {
   return [
     '[Common]',
     'NewsEnable=0',
-    'MaxBars=5000',
+    'MaxBars=500',
     '',
     '[Experts]',
     'AllowLiveTrading=1',
@@ -414,12 +420,13 @@ export function createWindowsLocalDriver(options = {}) {
 
   const maxRooms = Math.max(
     1,
-    Number(options.maxRooms ?? process.env.WINDOWS_MAX_ROOMS ?? 20)
+    Number(options.maxRooms ?? process.env.WINDOWS_MAX_ROOMS ?? 14)
   );
   const hideWindows =
     String(options.hideWindows ?? process.env.WINDOWS_HIDE_TERMINALS ?? 'false').toLowerCase() ===
     'true';
-  const nodeId = options.nodeId || 'windows-laptop';
+  const nodeId =
+    options.nodeId || process.env.FLEET_NODE_ID?.trim() || 'windows-session-1';
   const skipCompile = Boolean(options.skipCompile);
   const spawnFn = options.spawnFn || spawn;
 
@@ -515,11 +522,15 @@ export function createWindowsLocalDriver(options = {}) {
 
       const existing = rooms.get(accountKey);
       if (!existing) {
+        // Refresh liveness first so exited/closed MT5 terminals never block capacity
+        await Promise.all(Array.from(rooms.values()).map((r) => refreshRoomLiveness(r)));
         const runningCount = Array.from(rooms.values()).filter(
           (r) => r.status === 'RUNNING'
         ).length;
         if (runningCount >= maxRooms) {
-          throw new Error(`Windows local capacity (${maxRooms} rooms) reached.`);
+          throw new Error(
+            `Windows session capacity (${runningCount}/${maxRooms} rooms on ${nodeId}) reached.`
+          );
         }
       } else {
         existing.stopping = true;
@@ -631,26 +642,74 @@ export function createWindowsLocalDriver(options = {}) {
         record.exitTimers.push(timer);
       };
 
-      child?.on?.('exit', () => {
+      let earlyExit = null;
+      const earlyExitPromise = new Promise((resolve) => {
+        child?.once?.('exit', (code, signal) => {
+          earlyExit = { code, signal };
+          resolve(earlyExit);
+        });
+        child?.once?.('error', (err) => {
+          earlyExit = { code: -1, signal: null, error: err?.message || 'spawn error' };
+          resolve(earlyExit);
+        });
+      });
+
+      child?.on?.('exit', (code, signal) => {
         const cur = rooms.get(accountKey);
         if (cur && cur.child === child) {
           cur.status = 'STOPPED';
-          if (!cur.stopping && !skipCompile && process.platform === 'win32') {
-            scheduleLiveUpdateCheck(4000);
-            scheduleLiveUpdateCheck(12000);
+          if (!cur.stopping) {
+            console.warn(
+              `[windows-local] MT5 room ${roomName} exited (pid=${record.pid}, code=${code}, signal=${signal})`
+            );
+            if (!skipCompile && process.platform === 'win32') {
+              scheduleLiveUpdateCheck(4000);
+              scheduleLiveUpdateCheck(12000);
+            }
           }
         }
       });
-      child?.on?.('error', () => {
+      child?.on?.('error', (err) => {
         const cur = rooms.get(accountKey);
         if (cur && cur.child === child) {
           cur.status = 'ERROR';
+          console.error(
+            `[windows-local] MT5 room ${roomName} process error: ${err?.message || err}`
+          );
         }
       });
 
       rooms.set(accountKey, record);
+
+      // Verify MT5 stays alive past initial startup (~2.2s) so Windows Desktop Heap / instant crashes
+      // are reported immediately instead of silently returning RUNNING.
+      if (!skipCompile && process.platform === 'win32') {
+        await Promise.race([
+          earlyExitPromise,
+          new Promise((resolve) => setTimeout(resolve, 2200)),
+        ]);
+
+        if (earlyExit) {
+          // Brief grace check in case MT5 LiveUpdate respawned terminal64.exe under a new PID
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          const respawnedPid = await findRunningRoomPid(destExe, skipCompile);
+          if (respawnedPid > 0) {
+            record.pid = respawnedPid;
+            record.status = 'RUNNING';
+          } else {
+            record.status = 'STOPPED';
+            const detail = earlyExit.error
+              ? earlyExit.error
+              : `exit code ${earlyExit.code ?? 'unknown'}${earlyExit.signal ? ` (${earlyExit.signal})` : ''}`;
+            throw new Error(
+              `MT5 terminal for #${spec.mt5Login} (${spec.mt5Server}) exited right after launch (${detail}) on ${nodeId}. This Windows session may have hit its desktop heap limit.`
+            );
+          }
+        }
+      }
+
       console.log(
-        `[windows-local] Started ${role} MT5 room ${roomName} (login=${spec.mt5Login}, server=${spec.mt5Server}, pid=${record.pid})`
+        `[windows-local] Started ${role} MT5 room ${roomName} (login=${spec.mt5Login}, server=${spec.mt5Server}, pid=${record.pid}, node=${nodeId})`
       );
 
       return {

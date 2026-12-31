@@ -237,8 +237,8 @@ export interface OpenTradePosition {
   openTime: string;
   stopLoss?: number;
   takeProfit?: number;
-  isAlphaSync?: boolean;
-  source?: 'ALPHASYNC' | 'MANUAL';
+  isPholloSync?: boolean;
+  source?: 'PHOLLOSYNC' | 'ALPHASYNC' | 'MANUAL';
 }
 
 export interface TradeHistoryItem {
@@ -254,7 +254,7 @@ export interface TradeHistoryItem {
   profit: number;
   openTime: string;
   closeTime: string;
-  isAlphaSync: boolean;
+  isPholloSync: boolean;
 }
 
 export interface CopyNotification {
@@ -290,6 +290,8 @@ export interface SnapshotPosition {
   openPrice: number;
   currentPrice?: number;
   floatingProfit?: number;
+  isPholloSync?: boolean;
+  /** Legacy field emitted by older MT5 EA builds; read via `isPholloSync ?? isAlphaSync`. */
   isAlphaSync?: boolean;
   magic?: number;
   comment?: string;

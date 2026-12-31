@@ -38,7 +38,7 @@ interface LivePosition {
   openPrice: number;
   currentPrice: number;
   floatingProfit: number;
-  isAlphaSync: boolean;
+  isPholloSync: boolean;
   traderName: string;
   openTime: string;
 }
@@ -128,8 +128,8 @@ export default function LiveTradesPage() {
     }
   };
 
-  const alphaSyncPositions = positions.filter((p) => p.isAlphaSync !== false);
-  const manualPositions = positions.filter((p) => p.isAlphaSync === false);
+  const alphaSyncPositions = positions.filter((p) => p.isPholloSync !== false);
+  const manualPositions = positions.filter((p) => p.isPholloSync === false);
 
   const displayedPositions =
     filterScope === 'alphasync'
@@ -375,7 +375,7 @@ export default function LiveTradesPage() {
                                 </span>
                               </div>
                               <p className="mt-0.5 text-xs text-[#6B726D]">
-                                {pos.isAlphaSync
+                                {pos.isPholloSync
                                   ? pos.traderName || 'Phollo'
                                   : 'Manual trade'}{' '}
                                 · #{pos.ticket}
@@ -442,7 +442,7 @@ export default function LiveTradesPage() {
                                 #{pos.ticket}
                               </td>
                               <td className="py-3.5 px-3 font-sans">
-                                {pos.isAlphaSync ? (
+                                {pos.isPholloSync ? (
                                   <span className="inline-flex items-center gap-1.5 font-bold text-[#111614]">
                                     <span className="size-2 rounded-full bg-[#0B5B37]" />
                                     {pos.traderName || 'Phollo'}

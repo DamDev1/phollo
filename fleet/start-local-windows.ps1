@@ -28,6 +28,8 @@ $FleetKey = $EnvVars['FLEET_API_KEY']
 $WorkerKey = $EnvVars['WORKER_API_KEY']
 $EffectiveKey = if ($FleetKey) { $FleetKey } elseif ($WorkerKey) { $WorkerKey } else { 'local-dev-fleet-secret' }
 $AllowDemo = if ($EnvVars['ALLOW_DEMO_MT5']) { $EnvVars['ALLOW_DEMO_MT5'] } else { 'true' }
+$PeerUrls = if ($EnvVars['FLEET_PEER_URLS']) { $EnvVars['FLEET_PEER_URLS'] } else { '' }
+$MaxRooms = if ($EnvVars['WINDOWS_MAX_ROOMS']) { $EnvVars['WINDOWS_MAX_ROOMS'] } else { '14' }
 
 # Install Signal Server dependencies once if node_modules is missing
 $SigDir = Join-Path $RepoRoot 'fleet\signal-server'
@@ -51,6 +53,9 @@ $env:FLEET_API_KEY = $EffectiveKey
 if ($WorkerKey) { $env:WORKER_API_KEY = $WorkerKey }
 $env:SIGNAL_SERVER_URL = 'http://127.0.0.1:8010'
 $env:ALLOW_DEMO_MT5 = $AllowDemo
+$env:WINDOWS_MAX_ROOMS = $MaxRooms
+$env:FLEET_NODE_ID = 'windows-session-1'
+if ($PeerUrls) { $env:FLEET_PEER_URLS = $PeerUrls }
 
 if ($NoSeparateWindows) {
   Write-Host '[AlphaSync] Starting credential verifier (8009), signal server (8010), and windows-local orchestrator (8011) in background jobs...'

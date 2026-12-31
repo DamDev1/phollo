@@ -354,7 +354,7 @@ export async function createDbBridge(options = {}) {
           openPrice: Number(pos.openPrice || 0),
           currentPrice: Number(pos.currentPrice || pos.openPrice || 0),
           floatingProfit: Number(Number(pos.floatingProfit || 0).toFixed(2)),
-          isAlphaSync: Boolean(pos.isAlphaSync),
+          isPholloSync: Boolean(pos.isPholloSync ?? pos.isAlphaSync),
           comment: String(pos.comment || ''),
           magic: Number(pos.magic || 0),
           openTime: Number.isNaN(parsedTime.getTime()) ? now : parsedTime,

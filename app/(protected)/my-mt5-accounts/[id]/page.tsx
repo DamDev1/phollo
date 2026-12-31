@@ -155,7 +155,7 @@ function AccountDetailsContent({ paramsPromise }: { paramsPromise: Promise<{ id:
     );
   }
 
-  const alphaSyncPositions = positions.filter((p) => p.isAlphaSync !== false);
+  const alphaSyncPositions = positions.filter((p) => p.isPholloSync !== false);
   const displayedPositions = filterScope === 'alphasync' ? alphaSyncPositions : positions;
 
   const totalCopiedProfit = history.reduce((sum, h) => sum + (h.profit || 0), 0);
@@ -529,7 +529,7 @@ function AccountDetailsContent({ paramsPromise }: { paramsPromise: Promise<{ id:
           <div className="mt-4 space-y-2.5">
             {displayedPositions.map((pos) => {
               const isProfit = (pos.floatingProfit || 0) >= 0;
-              const isAlphaSync = pos.isAlphaSync !== false;
+              const isPholloSync = pos.isPholloSync !== false;
 
               return (
                 <div
@@ -565,7 +565,7 @@ function AccountDetailsContent({ paramsPromise }: { paramsPromise: Promise<{ id:
                         >
                           {pos.type} {pos.lots}
                         </span>
-                        {isAlphaSync ? (
+                        {isPholloSync ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10.5px] font-bold text-[#0B5B37]">
                             <Zap className="size-2.5" />
                             {pos.traderName || 'Phollo'}

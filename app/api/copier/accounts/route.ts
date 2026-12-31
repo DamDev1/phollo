@@ -263,7 +263,7 @@ async function handleGET(req: NextRequest) {
 
         const openPositionsCount = snap?.positions ? snap.positions.length : 0;
         const alphaSyncPositionsCount = snap?.positions
-          ? snap.positions.filter((p) => p.isAlphaSync).length
+          ? snap.positions.filter((p) => Boolean(p.isPholloSync ?? p.isAlphaSync)).length
           : 0;
 
         const accountKey = buildFleetAccountKey('COPIER', acc.login, acc.server);

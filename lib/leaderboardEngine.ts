@@ -378,7 +378,7 @@ function buildCopierEntry(
       if (ticket) {
         snapshotPosByTicket.set(ticket, floating);
       }
-      if (pos.isAlphaSync && !openTicketSet.has(ticket)) {
+      if (Boolean(pos.isPholloSync ?? pos.isAlphaSync) && !openTicketSet.has(ticket)) {
         if (!cutoffDate || isWithinCutoff(pos.openTime, cutoffDate)) {
           unmatchedSnapshotAlphaSyncProfit += floating;
         }

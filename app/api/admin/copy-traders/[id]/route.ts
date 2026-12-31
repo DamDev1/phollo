@@ -4,11 +4,10 @@ import connectToDatabase from '@/lib/mongodb';
 import User from '@/models/User';
 import CopierAccount from '@/models/CopierAccount';
 import Subscription from '@/models/Subscription';
-import Strategy from '@/models/Strategy';
 import TradeLog from '@/models/TradeLog';
 import { verifyToken } from '@/lib/auth';
 import { getUserWalletHistory } from '@/lib/walletHistory';
-import { ClosedTrade, CopierSnapshotDoc, PopulatedStrategySummary } from '@/types';
+import { CopierSnapshotDoc, PopulatedStrategySummary } from '@/types';
 import { ITradeLog } from '@/models/TradeLog';
 
 type PopulatedLog = Omit<ITradeLog, 'strategyId'> & {
@@ -141,24 +140,29 @@ export async function GET(
       openPrice: number;
       currentPrice: number;
       floatingProfit: number;
+      isPholloSync: boolean;
       openTime: string;
     }> = [];
     if (snapshot && Array.isArray(snapshot.positions) && snapshot.positions.length > 0) {
-      openPositions = snapshot.positions.map((pos) => ({
-        id: String(pos.ticket),
-        ticket: pos.ticket,
-        traderName: pos.isAlphaSync ? 'Master Trader' : 'Manual Order',
-        strategyTitle: pos.isAlphaSync ? 'Copied Strategy' : 'Manual MT5 Order',
-        symbol: pos.symbol,
-        type: pos.type,
-        lots: pos.lots,
-        openPrice: pos.openPrice,
-        currentPrice: pos.currentPrice || pos.openPrice,
-        floatingProfit: Number((pos.floatingProfit || 0).toFixed(2)),
-        openTime: pos.openTime
-          ? new Date(pos.openTime).toISOString().replace('T', ' ').slice(0, 19)
-          : '',
-      }));
+      openPositions = snapshot.positions.map((pos) => {
+        const isPholloSync = Boolean(pos.isPholloSync ?? pos.isAlphaSync);
+        return {
+          id: String(pos.ticket),
+          ticket: pos.ticket,
+          traderName: isPholloSync ? 'Master Trader' : 'Manual Order',
+          strategyTitle: isPholloSync ? 'Copied Strategy' : 'Manual MT5 Order',
+          symbol: pos.symbol,
+          type: pos.type,
+          lots: pos.lots,
+          openPrice: pos.openPrice,
+          currentPrice: pos.currentPrice || pos.openPrice,
+          floatingProfit: Number((pos.floatingProfit || 0).toFixed(2)),
+          isPholloSync,
+          openTime: pos.openTime
+            ? new Date(pos.openTime).toISOString().replace('T', ' ').slice(0, 19)
+            : '',
+        };
+      });
     } else {
       openPositions = (openLogs as unknown as PopulatedLog[]).map((log) => ({
         id: String(log._id),
@@ -171,13 +175,14 @@ export async function GET(
         openPrice: log.openPrice,
         currentPrice: log.openPrice,
         floatingProfit: Number((log.floatingProfit || 0).toFixed(2)),
+        isPholloSync: true,
         openTime: log.openTime
           ? new Date(log.openTime).toISOString().replace('T', ' ').slice(0, 19)
           : '',
       }));
     }
 
-    let tradeHistory = (closedLogs as unknown as PopulatedLog[]).map((log) => {
+    const tradeHistory = (closedLogs as unknown as PopulatedLog[]).map((log) => {
       const rawProfit =
         log.profit !== undefined && log.profit !== null
           ? Number(log.profit)
@@ -201,42 +206,9 @@ export async function GET(
         closeTime: log.closeTime
           ? new Date(log.closeTime).toISOString().replace('T', ' ').slice(0, 19)
           : '',
+        isPholloSync: true,
       };
     });
-
-    // If no direct TradeLog rows yet, pull replicated trades from connected Strategy documents
-    if (tradeHistory.length === 0 && subsDocs.length > 0) {
-      const strategyIds = subsDocs
-        .map((s) => s.strategyId)
-        .filter((sid) => Boolean(sid));
-      const connectedStrategies = await Strategy.find({ _id: { $in: strategyIds } }).lean();
-
-      const syncedTrades: typeof tradeHistory = [];
-      for (const strat of connectedStrategies) {
-        const recent = (Array.isArray(strat.recentTrades) ? strat.recentTrades : []) as Array<
-          ClosedTrade & { id?: string }
-        >;
-        recent.forEach((t, idx: number) => {
-          syncedTrades.push({
-            id: t.id || `${String(strat._id)}_${idx}`,
-            ticket: Number(t.id) || 880000 + idx,
-            traderName: strat.traderName,
-            strategyTitle: strat.strategyTitle,
-            symbol: t.symbol,
-            type: t.type,
-            lots: t.lots,
-            openPrice: t.openPrice,
-            closePrice: t.closePrice,
-            profit: Number(Number(t.profit || 0).toFixed(2)),
-            openTime: t.closeTime || '',
-            closeTime: t.closeTime || '',
-          });
-        });
-      }
-      if (syncedTrades.length > 0) {
-        tradeHistory = syncedTrades;
-      }
-    }
 
     const totalProfit = Number(
       tradeHistory

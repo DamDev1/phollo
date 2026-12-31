@@ -144,7 +144,7 @@ export default function CopierMT5Setup() {
   }
 
   // Filter positions based on user's active toggle
-  const alphaSyncPositions = positions.filter((p) => p.isAlphaSync !== false);
+  const alphaSyncPositions = positions.filter((p) => p.isPholloSync !== false);
   const displayedPositions = filterScope === 'alphasync' ? alphaSyncPositions : positions;
 
   // Closed trade history stats
@@ -423,7 +423,7 @@ export default function CopierMT5Setup() {
               <div className="space-y-3">
                 {displayedPositions.map((pos) => {
                   const isProfit = (pos.floatingProfit || 0) >= 0;
-                  const isAlphaSync = pos.isAlphaSync !== false;
+                  const isPholloSync = pos.isPholloSync !== false;
 
                   return (
                     <div
@@ -460,7 +460,7 @@ export default function CopierMT5Setup() {
                             </span>
 
                             {/* Badge identifying trade source */}
-                            {isAlphaSync ? (
+                            {isPholloSync ? (
                               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 flex items-center gap-1">
                                 <Zap className="w-2.5 h-2.5" />
                                 Phollo ({pos.traderName || 'Master'})

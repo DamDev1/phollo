@@ -89,8 +89,9 @@ async function handleGET(req: NextRequest) {
     if (snapshotPositions.length > 0) {
       positions = snapshotPositions.map((pos) => {
         const matchedLog = openLogMapByCopierTicket[pos.ticket] || null;
-        const traderName = matchedLog?.strategyId?.traderName || (pos.isAlphaSync ? 'Master Trader' : 'Personal Manual Trade');
-        const strategyTitle = matchedLog?.strategyId?.strategyTitle || (pos.isAlphaSync ? 'Copied Strategy' : 'Manual MT5 Order');
+        const isPholloSync = Boolean(pos.isPholloSync ?? pos.isAlphaSync);
+        const traderName = matchedLog?.strategyId?.traderName || (isPholloSync ? 'Master Trader' : 'Personal Manual Trade');
+        const strategyTitle = matchedLog?.strategyId?.strategyTitle || (isPholloSync ? 'Copied Strategy' : 'Manual MT5 Order');
 
         return {
           id: String(pos.ticket),
@@ -106,8 +107,8 @@ async function handleGET(req: NextRequest) {
           openPrice: pos.openPrice,
           currentPrice: pos.currentPrice || pos.openPrice,
           floatingProfit: pos.floatingProfit || 0,
-          isAlphaSync: Boolean(pos.isAlphaSync),
-          source: pos.isAlphaSync ? 'ALPHASYNC' : 'MANUAL',
+          isPholloSync,
+          source: isPholloSync ? 'PHOLLOSYNC' : 'MANUAL',
           magic: pos.magic,
           comment: pos.comment,
           openTime: pos.openTime ? new Date(pos.openTime).toISOString().replace('T', ' ').slice(0, 19) : new Date().toISOString(),
@@ -128,8 +129,8 @@ async function handleGET(req: NextRequest) {
         openPrice: log.openPrice,
         currentPrice: log.openPrice,
         floatingProfit: log.floatingProfit || 0,
-        isAlphaSync: true,
-        source: 'ALPHASYNC',
+        isPholloSync: true,
+        source: 'PHOLLOSYNC',
         magic: 999111,
         comment: `ASYNC_${log.masterTicket}`,
         openTime: log.openTime ? new Date(log.openTime).toISOString().replace('T', ' ').slice(0, 19) : new Date().toISOString(),
@@ -175,7 +176,7 @@ async function handleGET(req: NextRequest) {
       profit: computeTradeProfit(log),
       openTime: log.openTime ? new Date(log.openTime).toISOString().replace('T', ' ').slice(0, 19) : '',
       closeTime: log.closeTime ? new Date(log.closeTime).toISOString().replace('T', ' ').slice(0, 19) : '',
-      isAlphaSync: true,
+      isPholloSync: true,
     }));
 
     let effectiveHistoryTotal = historyTotal;
@@ -212,7 +213,7 @@ async function handleGET(req: NextRequest) {
             profit: computeTradeProfit(log),
             openTime: log.openTime ? new Date(log.openTime).toISOString().replace('T', ' ').slice(0, 19) : '',
             closeTime: log.closeTime ? new Date(log.closeTime).toISOString().replace('T', ' ').slice(0, 19) : '',
-            isAlphaSync: true,
+            isPholloSync: true,
           }));
         } else if (userStrategy.recentTrades && Array.isArray(userStrategy.recentTrades) && userStrategy.recentTrades.length > 0) {
           effectiveHistoryTotal = userStrategy.recentTrades.length;
@@ -229,7 +230,7 @@ async function handleGET(req: NextRequest) {
             profit: Number((t.profit || 0).toFixed(2)),
             openTime: t.closeTime || '',
             closeTime: t.closeTime || '',
-            isAlphaSync: true,
+            isPholloSync: true,
           }));
         }
       }

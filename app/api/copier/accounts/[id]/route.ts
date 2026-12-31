@@ -19,7 +19,6 @@ import {
 } from '@/lib/fleet';
 import mongoose from 'mongoose';
 import {
-  ClosedTrade,
   CopierSnapshotDoc,
   OpenTradePosition,
   PopulatedStrategySummary,
@@ -153,7 +152,6 @@ async function handleGET(req: NextRequest, context: RouteContext) {
     const margin = snapshot?.margin ?? account.margin ?? 0;
     let leverage = account.leverage || 500;
     let currency = account.currency || 'USD';
-    let brokerRecentTrades: ClosedTrade[] = [];
 
     const isRefresh = req.nextUrl.searchParams.get('refresh') === 'true';
 
@@ -168,7 +166,6 @@ async function handleGET(req: NextRequest, context: RouteContext) {
           marginFree = live.equity ?? live.balance;
           leverage = live.leverage || leverage;
           currency = live.currency || currency;
-          brokerRecentTrades = live.recentTrades || [];
 
           // Save to CopierAccount
           await CopierAccount.findByIdAndUpdate(account._id, {
@@ -213,10 +210,11 @@ async function handleGET(req: NextRequest, context: RouteContext) {
       }
     }
 
-    // 3. Format open positions (AlphaSync + manual)
+    // 3. Format open positions (Phollo copied + personal manual)
     const positions: OpenTradePosition[] = [];
     if (snapshot && Array.isArray(snapshot.positions)) {
       for (const pos of snapshot.positions) {
+        const isPholloSync = Boolean(pos.isPholloSync ?? pos.isAlphaSync);
         positions.push({
           id: String(pos.ticket),
           ticket: pos.ticket,
@@ -226,9 +224,9 @@ async function handleGET(req: NextRequest, context: RouteContext) {
           openPrice: pos.openPrice,
           currentPrice: pos.currentPrice || pos.openPrice,
           floatingProfit: pos.floatingProfit || 0,
-          isAlphaSync: Boolean(pos.isAlphaSync),
-          source: pos.isAlphaSync ? 'ALPHASYNC' : 'MANUAL',
-          traderName: pos.isAlphaSync ? (connectedTrader?.traderName || 'Master Trader') : 'Personal Manual Trade',
+          isPholloSync,
+          source: isPholloSync ? 'PHOLLOSYNC' : 'MANUAL',
+          traderName: isPholloSync ? (connectedTrader?.traderName || 'Master Trader') : 'Personal Manual Trade',
           openTime: pos.openTime ? new Date(pos.openTime).toISOString().replace('T', ' ').slice(0, 19) : '',
         });
       }
@@ -276,37 +274,21 @@ async function handleGET(req: NextRequest, context: RouteContext) {
       return Number(((closeP - openP) * dir * lots).toFixed(2));
     };
 
-    const history = closedLogs.length > 0
-      ? (closedLogs as unknown as PopulatedTradeLog[]).map((log) => ({
-          id: String(log._id),
-          ticket: log.copierTicket || 0,
-          traderName: log.strategyId?.traderName || 'Master Trader',
-          strategyTitle: log.strategyId?.strategyTitle || 'Strategy',
-          symbol: log.symbol,
-          type: log.type,
-          lots: log.lots,
-          openPrice: log.openPrice,
-          closePrice: log.closePrice || log.openPrice,
-          profit: computeTradeProfit(log),
-          openTime: log.openTime ? new Date(log.openTime).toISOString().replace('T', ' ').slice(0, 19) : '',
-          closeTime: log.closeTime ? new Date(log.closeTime).toISOString().replace('T', ' ').slice(0, 19) : '',
-          isAlphaSync: true,
-        }))
-      : brokerRecentTrades.map((rt) => ({
-          id: String(rt.id),
-          ticket: Number(rt.id),
-          traderName: connectedTrader?.traderName || 'Master Trader',
-          strategyTitle: connectedTrader?.strategyTitle || 'Strategy',
-          symbol: rt.symbol,
-          type: rt.type,
-          lots: rt.lots,
-          openPrice: rt.openPrice,
-          closePrice: rt.closePrice,
-          profit: rt.profit,
-          openTime: '',
-          closeTime: rt.closeTime,
-          isAlphaSync: false,
-        }));
+    const history = (closedLogs as unknown as PopulatedTradeLog[]).map((log) => ({
+      id: String(log._id),
+      ticket: log.copierTicket || 0,
+      traderName: log.strategyId?.traderName || 'Master Trader',
+      strategyTitle: log.strategyId?.strategyTitle || 'Strategy',
+      symbol: log.symbol,
+      type: log.type,
+      lots: log.lots,
+      openPrice: log.openPrice,
+      closePrice: log.closePrice || log.openPrice,
+      profit: computeTradeProfit(log),
+      openTime: log.openTime ? new Date(log.openTime).toISOString().replace('T', ' ').slice(0, 19) : '',
+      closeTime: log.closeTime ? new Date(log.closeTime).toISOString().replace('T', ' ').slice(0, 19) : '',
+      isPholloSync: true,
+    }));
 
     const fleetEnabled = isFleetExecutionEnabled();
     const runningFleetKeys = fleetEnabled

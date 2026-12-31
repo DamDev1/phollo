@@ -30,7 +30,7 @@ interface TradeHistoryItem {
   profit: number;
   openTime: string;
   closeTime: string;
-  isAlphaSync: boolean;
+  isPholloSync: boolean;
 }
 
 function formatSignedUsd(value: number): string {
