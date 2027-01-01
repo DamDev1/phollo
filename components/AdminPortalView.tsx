@@ -228,7 +228,7 @@ export default function AdminPortalView() {
             </div>
           </div>
           <Link
-            href="/admin/rules#admin-2fa"
+            href="/admin/settings#admin-2fa"
             className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#0B5B37] px-5 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-[#09472B]"
           >
             <span>Set up 2FA now</span>

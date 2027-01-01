@@ -12,6 +12,7 @@ import {
   LogOut,
   Settings,
   ShieldCheck,
+  Sliders,
   Store,
   TrendingUp,
   Trophy,
@@ -167,6 +168,19 @@ export default function AdminShell({
                 <span>System Admin</span>
               </span>
 
+              <Link
+                href="/admin/settings"
+                aria-label="Admin settings"
+                title="Admin Settings & 2FA"
+                className={`flex size-9 items-center justify-center rounded-full border transition-colors ${
+                  isNavItemActive(pathname, '/admin/settings')
+                    ? 'border-[#0B5B37] bg-[#0B5B37] text-white'
+                    : 'border-[#E2DCD0] bg-white text-[#525B56] hover:border-[#0B5B37]/40 hover:text-[#0B5B37]'
+                }`}
+              >
+                <Settings className="size-4" />
+              </Link>
+
               <div className="relative" ref={menuRef}>
                 <button
                   type="button"
@@ -242,8 +256,16 @@ export default function AdminShell({
                           onClick={() => setMenuOpen(false)}
                           className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#2E3632] transition-colors hover:bg-[#FAF7F0] hover:text-[#0B5B37]"
                         >
-                          <Settings className="size-3.5 text-[#0B5B37]" />
+                          <Sliders className="size-3.5 text-[#0B5B37]" />
                           <span>Platform Rules</span>
+                        </Link>
+                        <Link
+                          href="/admin/settings"
+                          onClick={() => setMenuOpen(false)}
+                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#2E3632] transition-colors hover:bg-[#FAF7F0] hover:text-[#0B5B37]"
+                        >
+                          <Settings className="size-3.5 text-[#0B5B37]" />
+                          <span>Admin Settings &amp; 2FA</span>
                         </Link>
                       </div>
 
