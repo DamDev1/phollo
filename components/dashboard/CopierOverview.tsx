@@ -116,6 +116,11 @@ export default function CopierOverview({
     () => (typeof accountsData?.maxAllowed === 'number' ? accountsData.maxAllowed : 0),
     [accountsData?.maxAllowed]
   );
+  const maxAgentsPerUser =
+    typeof accountsData?.maxAgentsPerUser === 'number'
+      ? accountsData.maxAgentsPerUser
+      : 3;
+  const canBuyMoreAgents = activeAgentsCount < maxAgentsPerUser;
   const agentPrice = accountsData?.agentPrice ?? 10;
 
   const activeSubs = useMemo(
@@ -324,8 +329,9 @@ export default function CopierOverview({
   const firstName = user?.name?.trim().split(' ')[0] || 'Trader';
   const autoCopyActive = activeAgentsCount > 0 && activeSubs.length > 0;
 
-  // On desktop, pad "Your agents" grid to at least 3 balanced slots with dashed "Get an agent" cards
-  const emptyDesktopSlots = Math.max(1, 3 - agentCards.length);
+  // On desktop, show open dashed "Get an agent" slots up to Admin's maxAgentsPerUser cap (max 3 open cards)
+  const remainingPurchasableSlots = Math.max(0, maxAgentsPerUser - activeAgentsCount);
+  const emptyDesktopSlots = Math.min(remainingPurchasableSlots, Math.max(0, 3 - agentCards.length) || (canBuyMoreAgents ? 1 : 0));
 
   const handleRefreshTrades = async () => {
     setRefreshing(true);
@@ -606,7 +612,7 @@ export default function CopierOverview({
             Your agents
           </h2>
           <span className="text-xs font-medium text-[#6B726D]">
-            {activeAgentsCount} active &middot; ${agentPrice} per agent, every month
+            {activeAgentsCount} of {maxAgentsPerUser} active &middot; ${agentPrice} per agent, every month
           </span>
         </div>
 
@@ -788,20 +794,22 @@ export default function CopierOverview({
             );
           })}
 
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-[#D3CCB9] bg-[#FAF7F0]/70 px-4 py-3.5">
-            <div>
-              <p className="text-xs font-extrabold text-[#111614]">Add an agent</p>
-              <p className="text-[11px] text-[#6B726D]">${agentPrice} a month</p>
+          {canBuyMoreAgents && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-[#D3CCB9] bg-[#FAF7F0]/70 px-4 py-3.5">
+              <div>
+                <p className="text-xs font-extrabold text-[#111614]">Add an agent</p>
+                <p className="text-[11px] text-[#6B726D]">${agentPrice} a month</p>
+              </div>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                onClick={() => onOpenBuyAgent?.()}
+                className="rounded-full bg-[#F7C948] px-5 py-2 text-xs font-extrabold text-[#111614] shadow-xs cursor-pointer"
+              >
+                Get
+              </motion.button>
             </div>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.96 }}
-              onClick={() => onOpenBuyAgent?.()}
-              className="rounded-full bg-[#F7C948] px-5 py-2 text-xs font-extrabold text-[#111614] shadow-xs cursor-pointer"
-            >
-              Get
-            </motion.button>
-          </div>
+          )}
         </div>
       </motion.section>
 

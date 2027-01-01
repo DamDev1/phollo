@@ -58,6 +58,7 @@ export default function AdminPlatformRulesPage() {
     minProbationGainPercent: 10,
     autoApproveAfterHours: 24,
     syncAgentMonthlyPrice: 10,
+    maxAgentsPerUser: 3,
     announcementEnabled: false,
     announcementTitle: '',
     announcementMessage: '',
@@ -647,7 +648,30 @@ export default function AdminPlatformRulesPage() {
                   </div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-[#111614]">
+                      Max Sync Agents per user
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="50"
+                      required
+                      value={settings.maxAgentsPerUser ?? 3}
+                      onChange={(e) =>
+                        setSettings((s) => ({
+                          ...s,
+                          maxAgentsPerUser: Number(e.target.value),
+                        }))
+                      }
+                      className="h-11 w-full rounded-2xl border border-[#DDD7C8] bg-[#FAF7F0] px-4 font-mono-nums text-sm font-bold text-[#111614] focus:border-[#0B5B37] focus:bg-white focus:outline-none sm:text-xs"
+                    />
+                    <p className="mt-1 text-[11px] text-[#6B726D]">
+                      Applies to all users buying new Sync Agents.
+                    </p>
+                  </div>
+
                   <div>
                     <label className="mb-1.5 block text-xs font-bold text-[#111614]">
                       Max active copiers per Leader

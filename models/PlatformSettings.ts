@@ -12,6 +12,7 @@ export interface IPlatformSettings extends Document {
   minTrades90Days: number;
   usdToNgnRate: number;
   syncAgentMonthlyPrice: number;
+  maxAgentsPerUser: number;
   announcementEnabled?: boolean;
   announcementTitle?: string;
   announcementMessage?: string;
@@ -32,6 +33,7 @@ const PlatformSettingsSchema = new Schema<IPlatformSettings>(
     minTrades90Days: { type: Number, default: 3, min: 1, max: 500 },
     usdToNgnRate: { type: Number, default: 1600, min: 100 },
     syncAgentMonthlyPrice: { type: Number, default: 10, min: 1, max: 500 },
+    maxAgentsPerUser: { type: Number, default: 3, min: 1, max: 50 },
     announcementEnabled: { type: Boolean, default: false },
     announcementTitle: { type: String, default: '', trim: true, maxlength: 120 },
     announcementMessage: { type: String, default: '', trim: true, maxlength: 500 },
@@ -47,7 +49,8 @@ const PlatformSettingsSchema = new Schema<IPlatformSettings>(
 
 if (
   mongoose.models.PlatformSettings &&
-  !mongoose.models.PlatformSettings.schema.path('announcementEnabled')
+  (!mongoose.models.PlatformSettings.schema.path('announcementEnabled') ||
+    !mongoose.models.PlatformSettings.schema.path('maxAgentsPerUser'))
 ) {
   delete mongoose.models.PlatformSettings;
 }
@@ -71,6 +74,7 @@ export async function getPlatformSettings(): Promise<PlatformSettingsConfig> {
         minTrades90Days: 3,
         usdToNgnRate: 1600,
         syncAgentMonthlyPrice: 10,
+        maxAgentsPerUser: 3,
         announcementEnabled: false,
         announcementTitle: '',
         announcementMessage: '',
@@ -87,6 +91,7 @@ export async function getPlatformSettings(): Promise<PlatformSettingsConfig> {
       minTrades90Days: doc.minProbationTrades ?? doc.minTrades90Days ?? 3,
       usdToNgnRate: doc.usdToNgnRate || 1600,
       syncAgentMonthlyPrice: doc.syncAgentMonthlyPrice ?? 10,
+      maxAgentsPerUser: doc.maxAgentsPerUser ?? 3,
       announcementEnabled: Boolean(doc.announcementEnabled),
       announcementTitle: doc.announcementTitle || '',
       announcementMessage: doc.announcementMessage || '',
@@ -106,6 +111,7 @@ export async function getPlatformSettings(): Promise<PlatformSettingsConfig> {
       minTrades90Days: 3,
       usdToNgnRate: 1600,
       syncAgentMonthlyPrice: 10,
+      maxAgentsPerUser: 3,
       announcementEnabled: false,
       announcementTitle: '',
       announcementMessage: '',

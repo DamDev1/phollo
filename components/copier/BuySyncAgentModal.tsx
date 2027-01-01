@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, ArrowRight, Bot, Check, Wallet, X } from 'lucide-react';
-import { useBuySyncAgent } from '@/lib/queries';
+import { useBuySyncAgent, useCopierAccounts } from '@/lib/queries';
 import { useTrading } from '@/context/TradingContext';
 import { SyncAgentItem } from '@/types';
 
@@ -34,10 +34,18 @@ export function BuySyncAgentModal({
     getServerSnapshot
   );
   const { walletBalance, refreshData } = useTrading();
+  const { data: accountsData } = useCopierAccounts();
   const buyMutation = useBuySyncAgent();
   const [errorMsg, setErrorMsg] = useState('');
 
   const isRenew = Boolean(renewTarget);
+  const activeAgentsCount =
+    typeof accountsData?.maxAllowed === 'number' ? accountsData.maxAllowed : 0;
+  const maxAgentsPerUser =
+    typeof accountsData?.maxAgentsPerUser === 'number'
+      ? accountsData.maxAgentsPerUser
+      : 3;
+  const isAtAgentLimit = !isRenew && activeAgentsCount >= maxAgentsPerUser;
   const safeBalance = Number.isFinite(walletBalance) ? walletBalance : 0;
   const canAfford = safeBalance >= agentPrice;
   const shortfall = Math.max(0, agentPrice - safeBalance);
@@ -229,6 +237,20 @@ export function BuySyncAgentModal({
                 )}
               </div>
 
+              {/* Agent Limit Reached Notice */}
+              {isAtAgentLimit && (
+                <div className="flex items-start gap-2.5 rounded-2xl border border-[#F3D56A] bg-[#FEF9E3] p-3.5 text-xs font-semibold text-[#5E521C]">
+                  <AlertCircle className="mt-0.5 size-4 shrink-0 text-[#9A6B16]" />
+                  <span>
+                    You already have{' '}
+                    <strong className="font-mono-nums text-[#111614]">
+                      {activeAgentsCount} of {maxAgentsPerUser}
+                    </strong>{' '}
+                    active Sync {maxAgentsPerUser === 1 ? 'Agent' : 'Agents'}, which is the current maximum per account.
+                  </span>
+                </div>
+              )}
+
               {/* Error Banner */}
               {errorMsg && (
                 <div className="flex items-center gap-2 rounded-2xl border border-[#F5C6C2] bg-[#FDF1F1] p-3 text-xs font-semibold text-[#C93B2B]">
@@ -239,7 +261,15 @@ export function BuySyncAgentModal({
 
               {/* Actions */}
               <div className="space-y-2 pt-1">
-                {canAfford ? (
+                {isAtAgentLimit ? (
+                  <button
+                    type="button"
+                    onClick={handleClose}
+                    className="flex h-12 w-full items-center justify-center rounded-full border border-[#DDD7C8] bg-white px-6 text-sm font-extrabold text-[#111614] transition-colors hover:bg-[#FAF7F0] cursor-pointer"
+                  >
+                    Maximum agents reached ({activeAgentsCount}/{maxAgentsPerUser})
+                  </button>
+                ) : canAfford ? (
                   <motion.button
                     type="button"
                     whileTap={{ scale: 0.98 }}

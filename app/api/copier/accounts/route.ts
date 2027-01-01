@@ -52,6 +52,7 @@ async function handleGET(req: NextRequest) {
     const maxAllowed = agentSummary.activeCount;
     const openAgentSlots = Math.max(0, maxAllowed - activeSubsCount);
     const agentPrice = settings.syncAgentMonthlyPrice ?? 10;
+    const maxAgentsPerUser = Math.max(1, Math.round(settings.maxAgentsPerUser ?? 3));
 
     // 1. Fetch user's copier accounts
     let accounts = await CopierAccount.find({ userId: decoded.userId }).lean();
@@ -307,6 +308,7 @@ async function handleGET(req: NextRequest) {
       accounts: enriched,
       count: enriched.length,
       maxAllowed,
+      maxAgentsPerUser,
       activeSubsCount,
       openAgentSlots,
       canAddMore: enriched.length < maxAllowed,

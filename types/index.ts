@@ -112,6 +112,7 @@ export interface PlatformSettingsConfig {
   minTrades90Days?: number;
   usdToNgnRate?: number;
   syncAgentMonthlyPrice?: number;
+  maxAgentsPerUser?: number;
   announcementEnabled?: boolean;
   announcementTitle?: string;
   announcementMessage?: string;

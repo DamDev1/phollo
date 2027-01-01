@@ -63,6 +63,7 @@ export function useCopierAccounts() {
       return {
         accounts: (data.accounts || []) as CopierAccountItem[],
         maxAllowed: (typeof data.maxAllowed === 'number' ? data.maxAllowed : 0) as number,
+        maxAgentsPerUser: (typeof data.maxAgentsPerUser === 'number' ? data.maxAgentsPerUser : 3) as number,
         activeSubsCount: (typeof data.activeSubsCount === 'number' ? data.activeSubsCount : 0) as number,
         openAgentSlots: (
           typeof data.openAgentSlots === 'number'

@@ -106,6 +106,8 @@ export default function MyAgentsView() {
     [data?.agents]
   );
   const maxAllowed = typeof data?.maxAllowed === 'number' ? data.maxAllowed : 0;
+  const maxAgentsPerUser =
+    typeof data?.maxAgentsPerUser === 'number' ? data.maxAgentsPerUser : 3;
   const agentPrice = data?.agentPrice ?? 10;
 
   const [refreshing, setRefreshing] = useState(false);
@@ -342,8 +344,8 @@ export default function MyAgentsView() {
       });
     }
 
-    // Attach active licenses in order
-    const totalVisibleSlots = Math.max(3, builtActive.length + (builtActive.length >= 3 ? 1 : 0));
+    // Attach active licenses in order (never render empty purchasable slots past Admin's maxAgentsPerUser)
+    const totalVisibleSlots = Math.max(maxAgentsPerUser, builtActive.length);
     const result: AgentSlot[] = [];
 
     for (let i = 0; i < totalVisibleSlots; i++) {
@@ -367,10 +369,11 @@ export default function MyAgentsView() {
     }
 
     return result;
-  }, [activeSubs, accounts, openPositions, tradeHistory, maxAllowed, activeAgents, nowMs]);
+  }, [activeSubs, accounts, openPositions, tradeHistory, maxAllowed, maxAgentsPerUser, activeAgents, nowMs]);
 
   const usedCount = activeSubs.length;
-  const totalCapDisplay = Math.max(3, maxAllowed);
+  const totalCapDisplay = Math.max(maxAgentsPerUser, maxAllowed);
+  const canBuyMoreAgents = maxAllowed < maxAgentsPerUser;
   const canAddAccount = accounts.length < maxAllowed;
 
   const nextPaymentDate = useMemo(() => {
@@ -481,18 +484,27 @@ export default function MyAgentsView() {
                 </motion.button>
               )}
 
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.97 }}
-                onClick={() => {
-                  setRenewTarget(null);
-                  setShowAgentModal(true);
-                }}
-                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#F7C948] px-4 text-xs font-extrabold text-[#111614] shadow-xs transition-colors hover:bg-[#EFC03B] cursor-pointer"
-              >
-                <Bot className="size-3.5" />
-                <span>Get an agent</span>
-              </motion.button>
+              {canBuyMoreAgents ? (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => {
+                    setRenewTarget(null);
+                    setShowAgentModal(true);
+                  }}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#F7C948] px-4 text-xs font-extrabold text-[#111614] shadow-xs transition-colors hover:bg-[#EFC03B] cursor-pointer"
+                >
+                  <Bot className="size-3.5" />
+                  <span>Get an agent</span>
+                </motion.button>
+              ) : (
+                <span className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#E5DFD1] bg-white px-4 text-xs font-bold text-[#6B726D]">
+                  <Bot className="size-3.5 text-[#0B5B37]" />
+                  <span className="font-mono-nums">
+                    Max {maxAllowed}/{maxAgentsPerUser} agents
+                  </span>
+                </span>
+              )}
 
               <motion.button
                 type="button"

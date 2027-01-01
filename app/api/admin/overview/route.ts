@@ -389,6 +389,7 @@ async function handlePOST(req: NextRequest) {
           autoApproveAfterHours: updated.autoApproveAfterHours,
           minTrades90Days: updated.minProbationTrades,
           syncAgentMonthlyPrice: updated.syncAgentMonthlyPrice ?? 10,
+          maxAgentsPerUser: updated.maxAgentsPerUser ?? 3,
           announcementEnabled: Boolean(updated.announcementEnabled),
           announcementTitle: updated.announcementTitle || '',
           announcementMessage: updated.announcementMessage || '',
@@ -485,6 +486,10 @@ async function handlePOST(req: NextRequest) {
         500,
         Math.max(1, Number(body.syncAgentMonthlyPrice ?? 10))
       );
+      const maxAgentsPerUser = Math.min(
+        50,
+        Math.max(1, Math.round(Number(body.maxAgentsPerUser ?? 3)))
+      );
 
       const updateFields: Record<string, unknown> = {
         key: 'GLOBAL',
@@ -496,6 +501,7 @@ async function handlePOST(req: NextRequest) {
         autoApproveAfterHours,
         minTrades90Days: minProbationTrades,
         syncAgentMonthlyPrice,
+        maxAgentsPerUser,
       };
 
       if (body.announcementEnabled !== undefined) {
@@ -532,6 +538,7 @@ async function handlePOST(req: NextRequest) {
           autoApproveAfterHours: updated.autoApproveAfterHours,
           minTrades90Days: updated.minProbationTrades,
           syncAgentMonthlyPrice: updated.syncAgentMonthlyPrice ?? 10,
+          maxAgentsPerUser: updated.maxAgentsPerUser ?? 3,
           announcementEnabled: Boolean(updated.announcementEnabled),
           announcementTitle: updated.announcementTitle || '',
           announcementMessage: updated.announcementMessage || '',

@@ -33,9 +33,13 @@ async function handleGET(req: NextRequest) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
+    const maxAgentsPerUser = Math.max(1, Math.round(settings.maxAgentsPerUser ?? 3));
+
     return NextResponse.json({
       agents: summary.agents,
       activeCount: summary.activeCount,
+      maxAgentsPerUser,
+      canBuyMore: summary.activeCount < maxAgentsPerUser,
       agentPrice: settings.syncAgentMonthlyPrice ?? 10,
       walletBalance: user.walletBalance || 0,
     });
@@ -69,8 +73,12 @@ async function handlePOST(req: NextRequest) {
 
     const settings = await getPlatformSettings();
     const agentPrice = Number((settings.syncAgentMonthlyPrice ?? 10).toFixed(2));
+    const maxAgentsPerUser = Math.max(1, Math.round(settings.maxAgentsPerUser ?? 3));
 
-    const existingUser = await User.findById(decoded.userId).select('walletBalance email').lean();
+    const [existingUser, currentSummary] = await Promise.all([
+      User.findById(decoded.userId).select('walletBalance email').lean(),
+      getUserSyncAgentsSummary(decoded.userId),
+    ]);
     if (!existingUser) {
       return NextResponse.json({ error: 'User account not found' }, { status: 404 });
     }
@@ -82,6 +90,20 @@ async function handlePOST(req: NextRequest) {
       const targetAgent = await SyncAgent.findOne({ _id: agentId, userId: decoded.userId });
       if (!targetAgent) {
         return NextResponse.json({ error: 'Sync Agent not found.' }, { status: 404 });
+      }
+
+      // If renewing an expired agent would exceed the current Admin cap, block it cleanly
+      const targetCurrentlyActive =
+        targetAgent.status === 'ACTIVE' && new Date(targetAgent.expiryDate).getTime() > Date.now();
+      if (!targetCurrentlyActive && currentSummary.activeCount >= maxAgentsPerUser) {
+        return NextResponse.json(
+          {
+            error: `You already have ${currentSummary.activeCount} active Sync Agent${currentSummary.activeCount === 1 ? '' : 's'}, which is the current maximum of ${maxAgentsPerUser} per account.`,
+            limitReached: true,
+            maxAgentsPerUser,
+          },
+          { status: 400 }
+        );
       }
 
       const debitedUser = await User.findOneAndUpdate(
@@ -149,6 +171,17 @@ async function handlePOST(req: NextRequest) {
     }
 
     // Default action: BUY a new 30-day Sync Agent
+    if (currentSummary.activeCount >= maxAgentsPerUser) {
+      return NextResponse.json(
+        {
+          error: `You have reached the maximum limit of ${maxAgentsPerUser} active Sync Agent${maxAgentsPerUser === 1 ? '' : 's'} per account.`,
+          limitReached: true,
+          maxAgentsPerUser,
+        },
+        { status: 400 }
+      );
+    }
+
     const debitedUser = await User.findOneAndUpdate(
       { _id: decoded.userId, walletBalance: { $gte: agentPrice } },
       { $inc: { walletBalance: -agentPrice } },
