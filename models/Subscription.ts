@@ -39,6 +39,8 @@ export interface ISubscription extends Document {
   fleetAccountKey?: string;
   fleetNodeId?: string;
   fleetStatus?: 'NONE' | 'PROVISIONING' | 'RUNNING' | 'STOPPED' | 'ERROR';
+  reminder3dSentAt?: Date;
+  reminder24hSentAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -207,6 +209,12 @@ const SubscriptionSchema = new Schema<ISubscription>(
       enum: ['NONE', 'PROVISIONING', 'RUNNING', 'STOPPED', 'ERROR'],
       default: 'NONE',
     },
+    reminder3dSentAt: {
+      type: Date,
+    },
+    reminder24hSentAt: {
+      type: Date,
+    },
   },
   {
     timestamps: true,
@@ -237,7 +245,8 @@ SubscriptionSchema.index(
 if (
   mongoose.models.Subscription &&
   (!mongoose.models.Subscription.schema.path('defaultSymbol') ||
-    !mongoose.models.Subscription.schema.path('disconnectPositionPolicy'))
+    !mongoose.models.Subscription.schema.path('disconnectPositionPolicy') ||
+    !mongoose.models.Subscription.schema.path('reminder3dSentAt'))
 ) {
   delete mongoose.models.Subscription;
 }

@@ -9,6 +9,8 @@ export interface ISyncAgent extends Document {
   startDate: Date;
   expiryDate: Date;
   walletTxRef?: string;
+  reminder3dSentAt?: Date;
+  reminder24hSentAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -51,11 +53,24 @@ const SyncAgentSchema = new Schema<ISyncAgent>(
       type: String,
       trim: true,
     },
+    reminder3dSentAt: {
+      type: Date,
+    },
+    reminder24hSentAt: {
+      type: Date,
+    },
   },
   { timestamps: true }
 );
 
 SyncAgentSchema.index({ userId: 1, status: 1, expiryDate: 1 }, { name: 'sync_agent_user_active' });
+
+if (
+  mongoose.models.SyncAgent &&
+  !mongoose.models.SyncAgent.schema.path('reminder3dSentAt')
+) {
+  delete mongoose.models.SyncAgent;
+}
 
 const SyncAgent: Model<ISyncAgent> =
   mongoose.models.SyncAgent || mongoose.model<ISyncAgent>('SyncAgent', SyncAgentSchema);

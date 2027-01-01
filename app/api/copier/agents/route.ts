@@ -132,6 +132,8 @@ async function handlePOST(req: NextRequest) {
         targetAgent.priceUsd = agentPrice;
         targetAgent.expiryDate = nextExpiry;
         targetAgent.walletTxRef = txRef;
+        targetAgent.reminder3dSentAt = undefined;
+        targetAgent.reminder24hSentAt = undefined;
         await targetAgent.save();
       } catch (err) {
         await User.findByIdAndUpdate(decoded.userId, { $inc: { walletBalance: agentPrice } });

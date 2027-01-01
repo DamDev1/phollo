@@ -987,6 +987,78 @@ export async function sendWaitlistInviteEmail(params: {
   });
 }
 
+export async function sendExpiryReminderEmail(params: {
+  to: string;
+  name: string;
+  itemType: 'SYNC_AGENT' | 'SUBSCRIPTION';
+  itemName: string;
+  expiryDate: Date;
+  priceUsd: number;
+  timeframeLabel: '3 days' | '24 hours';
+  walletBalance: number;
+}): Promise<SendEmailResult> {
+  const baseUrl = getAppBaseUrl();
+  const isAgent = params.itemType === 'SYNC_AGENT';
+  const expiryStr = params.expiryDate.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const needsTopUp = params.walletBalance < params.priceUsd;
+  const shortfall = Math.max(0, params.priceUsd - params.walletBalance);
+  const ctaHref = needsTopUp ? `${baseUrl}/wallet` : `${baseUrl}/my-mt5-accounts`;
+  const ctaLabel = needsTopUp
+    ? `Fund Wallet ($${shortfall.toFixed(2)} needed) →`
+    : isAgent
+      ? 'Renew Sync Agent →'
+      : 'View My Agents →';
+
+  const html = wrapEmailLayout({
+    eyebrow: params.timeframeLabel === '24 hours' ? 'Expiring Tomorrow' : 'Renewal Reminder',
+    tone: params.timeframeLabel === '24 hours' ? 'warning' : 'brand',
+    heading: `${params.itemName} expires in ${params.timeframeLabel}`,
+    subtitle: `Active until ${expiryStr} · Renew to keep copying without interruption.`,
+    preheader: `Your ${params.itemName} expires in ${params.timeframeLabel} (${expiryStr}).`,
+    bodyHtml: `
+      <p style="margin: 0 0 14px 0; color: #111614; font-weight: 700;">
+        Hi ${escapeHtml(params.name)},
+      </p>
+      <p style="margin: 0 0 16px 0;">
+        Your <strong style="color: #0B5B37;">${escapeHtml(params.itemName)}</strong> is set to expire in
+        <strong>${escapeHtml(params.timeframeLabel)}</strong> (on <strong>${escapeHtml(expiryStr)}</strong>).
+      </p>
+      <div style="margin: 16px 0; padding: 16px 18px; border-radius: 18px; background-color: #FAF7F0; border: 1px solid #E7E1D3;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 13px;">
+          <tr>
+            <td style="padding: 4px 0; color: #5F6862;">Renewal fee</td>
+            <td align="right" style="padding: 4px 0; font-family: ${MONO_FONT_STACK}; font-weight: 800; color: #111614;">$${params.priceUsd.toFixed(2)} / 30 days</td>
+          </tr>
+          <tr>
+            <td style="padding: 4px 0; color: #5F6862;">Your wallet balance</td>
+            <td align="right" style="padding: 4px 0; font-family: ${MONO_FONT_STACK}; font-weight: 800; color: ${needsTopUp ? '#C93B2B' : '#0B5B37'};">$${params.walletBalance.toFixed(2)}</td>
+          </tr>
+          <tr>
+            <td style="padding: 4px 0; color: #5F6862;">Expiry date</td>
+            <td align="right" style="padding: 4px 0; font-weight: 700; color: #111614;">${escapeHtml(expiryStr)}</td>
+          </tr>
+        </table>
+      </div>
+      ${renderPrimaryButton(ctaLabel, ctaHref, params.timeframeLabel === '24 hours' ? 'warning' : 'brand')}
+      <p style="margin: 14px 0 0 0; font-size: 12px; line-height: 1.55; color: #5F6862;">
+        <strong>Heads up:</strong> If ${isAgent ? 'an Agent' : 'a subscription'} expires, automatic copying stops,
+        but any trades already open stay open on your own MT5 broker account — you will need to manage or close them yourself.
+      </p>
+    `,
+  });
+
+  return sendEmail({
+    to: params.to,
+    subject: `Reminder: ${params.itemName} expires in ${params.timeframeLabel}`,
+    html,
+    text: `Hi ${params.name},\n\nYour ${params.itemName} expires in ${params.timeframeLabel} (on ${expiryStr}).\nRenewal fee: $${params.priceUsd.toFixed(2)}\nYour wallet balance: $${params.walletBalance.toFixed(2)}\n\nManage or renew here: ${ctaHref}\n\nNote: If copying stops, already-open trades stay open on your broker MT5 account.`,
+  });
+}
+
 export async function sendAdminLoginOtpEmail(params: {
   to: string;
   otp: string;
