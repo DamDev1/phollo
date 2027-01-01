@@ -14,7 +14,7 @@ const navigation = [
   { label: 'Questions', href: '#faq' },
 ];
 
-export default function LandingHeader() {
+export default function LandingHeader({ waitlistMode = false }: { waitlistMode?: boolean }) {
   const { user, isAuthenticated, isLoading } = useAuth();
   const isLoggedIn = !isLoading && (isAuthenticated || !!user);
   const dashboardHref = user?.role === 'ADMIN' ? '/admin' : '/dashboard';
@@ -57,10 +57,10 @@ export default function LandingHeader() {
               </Link>
               <motion.div whileHover={{ y: -1 }} whileTap={{ scale: 0.97 }}>
                 <Link
-                  href="/signup"
+                  href={waitlistMode ? '/waitlist' : '/signup'}
                   className="inline-flex items-center rounded-full bg-[#0D5C3B] px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#0A4A2F] sm:px-5 whitespace-nowrap"
                 >
-                  Get started
+                  {waitlistMode ? 'Join waitlist' : 'Get started'}
                 </Link>
               </motion.div>
             </>

@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { AlertCircle, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowRight, Lock, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import AuthForm from './AuthForm';
 import AuthHeader from './AuthHeader';
@@ -45,8 +45,25 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
   } | null>(null);
   const [adminOtpInput, setAdminOtpInput] = useState('');
   const [sendingEmailBackup, setSendingEmailBackup] = useState(false);
+  const [signupsDisabled, setSignupsDisabled] = useState(false);
+  const [invitedSignupOpen, setInvitedSignupOpen] = useState(false);
 
   const registering = mode === 'register';
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/waitlist', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data && typeof data.signupsDisabled === 'boolean') {
+          setSignupsDisabled(data.signupsDisabled);
+        }
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (safeNext) {
@@ -296,7 +313,7 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
               </div>
 
               <AnimatePresence initial={false} mode="wait">
-                {registering && (
+                {registering && (!signupsDisabled || invitedSignupOpen) && (
                   <motion.div
                     key="role-selector"
                     initial={{ opacity: 0, height: 0 }}
@@ -406,6 +423,39 @@ export default function AuthView({ defaultMode = 'signin' }: { defaultMode?: 're
                     </button>
                   </div>
                 </form>
+              ) : registering && signupsDisabled && !invitedSignupOpen ? (
+                <div className="space-y-4 rounded-2xl border border-[#F3D56A] bg-[#FEF9E3] p-5 text-center">
+                  <span className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-[#F7C948] text-[#111614]">
+                    <Lock className="size-5" />
+                  </span>
+                  <div>
+                    <h3 className="font-display text-base font-extrabold text-[#111614]">
+                      New signups are currently paused
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-[#5E521C]">
+                      We&apos;re onboarding traders in controlled waves so every
+                      Sync Agent runs fast and smoothly. Join the waitlist and
+                      we&apos;ll email you as soon as your spot opens.
+                    </p>
+                  </div>
+                  <Link
+                    href={`/waitlist?role=${role === 'trader' ? 'TRADER' : 'COPIER'}`}
+                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#0B5B37] px-5 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-[#09472B]"
+                  >
+                    <span>Join the Waitlist</span>
+                    <ArrowRight className="size-3.5" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInvitedSignupOpen(true);
+                      setErrorMessage('');
+                    }}
+                    className="text-xs font-bold text-[#0B5B37] underline underline-offset-2 cursor-pointer"
+                  >
+                    Received a waitlist invite email? Sign up here
+                  </button>
+                </div>
               ) : (
                 <AuthForm
                   key={mode}

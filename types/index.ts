@@ -113,6 +113,8 @@ export interface PlatformSettingsConfig {
   usdToNgnRate?: number;
   syncAgentMonthlyPrice?: number;
   maxAgentsPerUser?: number;
+  waitlistModeEnabled?: boolean;
+  signupsDisabled?: boolean;
   announcementEnabled?: boolean;
   announcementTitle?: string;
   announcementMessage?: string;

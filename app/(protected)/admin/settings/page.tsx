@@ -8,9 +8,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
+  Lock,
   Mail,
   Megaphone,
   Sliders,
+  Sparkles,
   X,
 } from 'lucide-react';
 import AdminShell from '@/components/admin/AdminShell';
@@ -57,6 +59,8 @@ export default function AdminSettingsPage() {
     autoApproveAfterHours: 24,
     syncAgentMonthlyPrice: 10,
     maxAgentsPerUser: 3,
+    waitlistModeEnabled: false,
+    signupsDisabled: false,
     announcementEnabled: false,
     announcementTitle: '',
     announcementMessage: '',
@@ -64,6 +68,8 @@ export default function AdminSettingsPage() {
   });
   const [loadingSettings, setLoadingSettings] = useState(true);
   const [savingAnnouncement, setSavingAnnouncement] = useState(false);
+  const [togglingWaitlist, setTogglingWaitlist] = useState(false);
+  const [togglingSignups, setTogglingSignups] = useState(false);
   const [sendEmailToUsers, setSendEmailToUsers] = useState(true);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
@@ -90,6 +96,73 @@ export default function AdminSettingsPage() {
       void fetchSettings();
     });
   }, [fetchSettings]);
+
+  const handleToggleWaitlistMode = async () => {
+    setTogglingWaitlist(true);
+    setFeedback(null);
+    try {
+      const next = !settings.waitlistModeEnabled;
+      const res = await fetch('/api/admin/waitlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'TOGGLE_WAITLIST_MODE', enabled: next }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to update Waitlist Mode.');
+      }
+      setSettings((s) => ({
+        ...s,
+        waitlistModeEnabled: Boolean(data.waitlistModeEnabled),
+      }));
+      setFeedback({ type: 'success', text: data.message });
+    } catch (err: unknown) {
+      setFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Failed to update Waitlist Mode.',
+      });
+    } finally {
+      setTogglingWaitlist(false);
+    }
+  };
+
+  const handleToggleSignups = async () => {
+    setTogglingSignups(true);
+    setFeedback(null);
+    try {
+      const nextDisabled = !settings.signupsDisabled;
+      const res = await fetch('/api/admin/waitlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'TOGGLE_SIGNUPS_DISABLED',
+          disabled: nextDisabled,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to update signup status.');
+      }
+      setSettings((s) => ({
+        ...s,
+        signupsDisabled: Boolean(data.signupsDisabled),
+      }));
+      setFeedback({ type: 'success', text: data.message });
+    } catch (err: unknown) {
+      setFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Failed to update signup status.',
+      });
+    } finally {
+      setTogglingSignups(false);
+    }
+  };
 
   const handleSaveAnnouncement = async (options?: {
     nextEnabled?: boolean;
@@ -212,6 +285,129 @@ export default function AdminSettingsPage() {
 
         {/* Admin Two-Factor Authentication (Google Authenticator / Authy) */}
         <AdminTwoFactorCard />
+
+        {/* Waitlist Mode Quick Control */}
+        <section className="flex flex-col justify-between gap-4 rounded-3xl border border-[#E7E1D3] bg-white p-5 shadow-xs sm:flex-row sm:items-center sm:p-6">
+          <div className="flex items-start gap-3">
+            <span
+              className={`mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-2xl ${
+                settings.waitlistModeEnabled
+                  ? 'bg-[#E8F4ED] text-[#0B5B37]'
+                  : 'bg-[#FEF3C7] text-[#92610B]'
+              }`}
+            >
+              <Sparkles className="size-5" />
+            </span>
+            <div className="text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-base font-extrabold text-[#111614]">
+                  Waitlist Mode
+                </h2>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold ${
+                    settings.waitlistModeEnabled
+                      ? 'bg-[#DFF2E7] text-[#0B5B37]'
+                      : 'bg-[#EFEAD8] text-[#5E521C]'
+                  }`}
+                >
+                  {settings.waitlistModeEnabled
+                    ? 'ON · Homepage → /waitlist'
+                    : 'OFF · Open Testing'}
+                </span>
+              </div>
+              <p className="mt-1 leading-relaxed text-[#5F6862]">
+                `/waitlist` is always live to collect leads. Turn this ON when
+                you want homepage buttons to send new visitors to `/waitlist`
+                (testers can still log in and invited users can still sign up).
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Link
+              href="/admin/waitlist"
+              className="inline-flex h-10 items-center justify-center rounded-full border border-[#DDD7C8] bg-white px-4 text-xs font-bold text-[#111614] transition-colors hover:border-[#0B5B37]/40 hover:text-[#0B5B37]"
+            >
+              Manage waitlist
+            </Link>
+            <button
+              type="button"
+              disabled={togglingWaitlist}
+              onClick={() => void handleToggleWaitlistMode()}
+              className={`inline-flex h-10 items-center justify-center rounded-full px-5 text-xs font-extrabold shadow-xs transition-colors disabled:opacity-50 cursor-pointer ${
+                settings.waitlistModeEnabled
+                  ? 'border border-[#DDD7C8] bg-[#FAF7F0] text-[#111614] hover:bg-[#EFEAD8]'
+                  : 'bg-[#0B5B37] text-white hover:bg-[#09472B]'
+              }`}
+            >
+              {togglingWaitlist
+                ? 'Updating...'
+                : settings.waitlistModeEnabled
+                  ? 'Turn OFF'
+                  : 'Turn ON'}
+            </button>
+          </div>
+        </section>
+
+        {/* Pause / Stop Public Signups Control */}
+        <section
+          className={`flex flex-col justify-between gap-4 rounded-3xl border bg-white p-5 shadow-xs sm:flex-row sm:items-center sm:p-6 ${
+            settings.signupsDisabled ? 'border-[#F5C6C2]' : 'border-[#E7E1D3]'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <span
+              className={`mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-2xl ${
+                settings.signupsDisabled
+                  ? 'bg-[#FDF1F1] text-[#C93B2B]'
+                  : 'bg-[#E8F4ED] text-[#0B5B37]'
+              }`}
+            >
+              <Lock className="size-5" />
+            </span>
+            <div className="text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-base font-extrabold text-[#111614]">
+                  Stop New Signups
+                </h2>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold ${
+                    settings.signupsDisabled
+                      ? 'bg-[#FDF1F1] text-[#C93B2B]'
+                      : 'bg-[#DFF2E7] text-[#0B5B37]'
+                  }`}
+                >
+                  {settings.signupsDisabled
+                    ? 'PAUSED · Public Signup Blocked'
+                    : 'OPEN · Accepting Signups'}
+                </span>
+              </div>
+              <p className="mt-1 leading-relaxed text-[#5F6862]">
+                Stops new public accounts from registering on `/signup` (and
+                redirects them to `/waitlist`). Existing users can still log in,
+                and anyone you explicitly Invite from `/admin/waitlist` can
+                still register.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={togglingSignups}
+            onClick={() => void handleToggleSignups()}
+            className={`inline-flex h-10 shrink-0 items-center justify-center rounded-full px-5 text-xs font-extrabold shadow-xs transition-colors disabled:opacity-50 cursor-pointer ${
+              settings.signupsDisabled
+                ? 'bg-[#0B5B37] text-white hover:bg-[#09472B]'
+                : 'bg-[#C93B2B] text-white hover:bg-[#A82D20]'
+            }`}
+          >
+            {togglingSignups
+              ? 'Updating...'
+              : settings.signupsDisabled
+                ? 'Reopen Signups'
+                : 'Stop Signups'}
+          </button>
+        </section>
 
         {/* Feedback Banner */}
         {feedback && (

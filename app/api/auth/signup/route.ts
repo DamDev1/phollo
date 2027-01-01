@@ -2,6 +2,8 @@ import { withAudit } from '@/lib/audit';
 import { NextRequest, NextResponse } from 'next/server';
 import connectToDatabase from '@/lib/mongodb';
 import User from '@/models/User';
+import WaitlistEntry from '@/models/WaitlistEntry';
+import { getPlatformSettings } from '@/models/PlatformSettings';
 import { hashPassword, signToken } from '@/lib/auth';
 import { encryptPassword } from '@/lib/crypto';
 import {
@@ -58,6 +60,26 @@ async function handlePOST(req: NextRequest) {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+
+    // Enforce Admin "Pause Public Signups" toggle (invited waitlist emails are still allowed through)
+    const platformSettings = await getPlatformSettings();
+    if (platformSettings.signupsDisabled) {
+      const invitedEntry = await WaitlistEntry.findOne({
+        email: normalizedEmail,
+        status: 'INVITED',
+      }).lean();
+
+      if (!invitedEntry) {
+        return NextResponse.json(
+          {
+            error:
+              'New signups are currently paused while we onboard our current wave. Join the waitlist to get invited when spots open.',
+            signupsDisabled: true,
+          },
+          { status: 403 }
+        );
+      }
+    }
 
     // Check if user already exists
     const existingUser = await User.findOne({ email: normalizedEmail });

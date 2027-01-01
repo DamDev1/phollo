@@ -891,6 +891,102 @@ export async function sendAdminTwoFactorEmailOtp(params: {
   });
 }
 
+export async function sendWaitlistConfirmationEmail(params: {
+  to: string;
+  name: string;
+  role: 'COPIER' | 'TRADER';
+  position: number;
+  referralUrl: string;
+}): Promise<SendEmailResult> {
+  const isLeader = params.role === 'TRADER';
+  const roleLabel = isLeader ? 'Real Trader (Leader)' : 'Copy Trader';
+  const html = wrapEmailLayout({
+    eyebrow: 'Phollo Waitlist',
+    heading: `You're #${params.position} on the list!`,
+    subtitle: `We've saved your ${roleLabel} spot on Phollo.`,
+    preheader: `Spot #${params.position} reserved on the Phollo waitlist. Share your link to move up.`,
+    bodyHtml: `
+      <p style="margin: 0 0 14px 0; color: #111614; font-weight: 700;">
+        Hi ${escapeHtml(params.name)},
+      </p>
+      <p style="margin: 0 0 16px 0;">
+        Thanks for joining the Phollo waitlist as a <strong style="color: #0B5B37;">${escapeHtml(roleLabel)}</strong>.
+        We onboard users in controlled waves so every MT5 Sync Agent stays fast and reliable. We&rsquo;ll email you the moment your spot opens.
+      </p>
+      <div style="margin: 18px 0; padding: 18px 20px; border-radius: 18px; background-color: #FAF7F0; border: 1px solid #E7E1D3;">
+        <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #5F6862;">
+          Your Waitlist Position
+        </div>
+        <div style="margin-top: 4px; font-family: ${DISPLAY_FONT_STACK}; font-size: 32px; font-weight: 800; color: #0B5B37;">
+          #${params.position}
+        </div>
+        <div style="margin-top: 10px; font-size: 12.5px; color: #4F5852;">
+          Want early access? Share your personal invite link with trader friends:
+        </div>
+        <div style="margin-top: 8px; padding: 10px 12px; border-radius: 12px; background-color: #FFFFFF; border: 1px solid #DDD7C8; font-family: ${MONO_FONT_STACK}; font-size: 12px; color: #111614; word-break: break-all;">
+          ${escapeHtml(params.referralUrl)}
+        </div>
+      </div>
+      ${renderPrimaryButton('Share my invite link →', params.referralUrl)}
+      <p style="margin: 14px 0 0 0; font-size: 11.5px; color: #7A827D;">
+        Your trading money always stays in your own broker MT5 account. Trading has risk.
+      </p>
+    `,
+  });
+
+  return sendEmail({
+    to: params.to,
+    subject: `You're #${params.position} on the Phollo waitlist`,
+    html,
+    text: `Hi ${params.name},\n\nYou're #${params.position} on the Phollo waitlist as a ${roleLabel}.\n\nWe'll email you as soon as your spot opens. Share your referral link to move up:\n${params.referralUrl}\n\nYour trading money always stays with your own broker. Trading has risk.`,
+  });
+}
+
+export async function sendWaitlistInviteEmail(params: {
+  to: string;
+  name: string;
+  role: 'COPIER' | 'TRADER';
+}): Promise<SendEmailResult> {
+  const baseUrl = getAppBaseUrl();
+  const isLeader = params.role === 'TRADER';
+  const signupUrl = `${baseUrl}/signup?role=${isLeader ? 'TRADER' : 'COPIER'}`;
+  const roleLabel = isLeader ? 'Real Trader (Leader)' : 'Copy Trader';
+
+  const html = wrapEmailLayout({
+    eyebrow: 'Early Access Invite',
+    heading: `Your Phollo spot is open, ${params.name}!`,
+    subtitle: `You've been invited off the waitlist to join as a ${roleLabel}.`,
+    preheader: `Your Phollo invite is ready — create your ${roleLabel} account now.`,
+    bodyHtml: `
+      <p style="margin: 0 0 14px 0; color: #111614; font-weight: 700;">
+        Hi ${escapeHtml(params.name)},
+      </p>
+      <p style="margin: 0 0 16px 0;">
+        Great news — your spot on <strong style="color: #0B5B37;">Phollo</strong> is now open!
+        ${
+          isLeader
+            ? 'Connect your MT5 account with your view-only investor password, publish your strategy, and keep 90% of every copier subscription.'
+            : 'Create your account, connect your MT5 account with a Sync Agent, and copy verified leaders automatically while your money stays with your broker.'
+        }
+      </p>
+      ${renderPrimaryButton(
+        isLeader ? 'Create Leader Account →' : 'Create Copier Account →',
+        signupUrl
+      )}
+      <p style="margin: 16px 0 0 0; font-size: 11.5px; color: #7A827D;">
+        Trading forex carries risk and you can lose money. Only trade funds you can afford to lose.
+      </p>
+    `,
+  });
+
+  return sendEmail({
+    to: params.to,
+    subject: `Your Phollo spot is open, ${params.name}!`,
+    html,
+    text: `Hi ${params.name},\n\nYour Phollo early access spot is now open!\n\nCreate your ${roleLabel} account here:\n${signupUrl}\n\nTrading carries risk. Your trading money always stays with your own broker.`,
+  });
+}
+
 export async function sendAdminLoginOtpEmail(params: {
   to: string;
   otp: string;

@@ -18,7 +18,7 @@ const copierPerks = [
   'Cancel or switch strategies whenever you like',
 ];
 
-export default function UserTypesSection() {
+export default function UserTypesSection({ waitlistMode = false }: { waitlistMode?: boolean }) {
   return (
     <section id="user-types" className="scroll-mt-20 bg-[#FAF7F0] py-16 sm:py-24">
       <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
@@ -67,10 +67,10 @@ export default function UserTypesSection() {
 
               <motion.div whileHover={{ y: -1 }} whileTap={{ scale: 0.97 }} className="mt-8 w-fit">
                 <Link
-                  href="/signup?role=TRADER"
+                  href={waitlistMode ? '/waitlist?role=TRADER' : '/signup?role=TRADER'}
                   className="inline-flex items-center justify-center rounded-full bg-[#FACC15] px-6 py-2.5 text-xs font-extrabold text-[#111614] transition-colors hover:bg-[#FDE047]"
                 >
-                  Become a leader
+                  {waitlistMode ? 'Join leader waitlist' : 'Become a leader'}
                 </Link>
               </motion.div>
             </motion.article>
@@ -109,10 +109,10 @@ export default function UserTypesSection() {
 
               <motion.div whileHover={{ y: -1 }} whileTap={{ scale: 0.97 }} className="mt-8 w-fit">
                 <Link
-                  href="/signup?role=COPIER"
+                  href={waitlistMode ? '/waitlist?role=COPIER' : '/signup?role=COPIER'}
                   className="inline-flex items-center justify-center rounded-full bg-[#111614] px-6 py-2.5 text-xs font-extrabold text-white transition-colors hover:bg-[#232B27]"
                 >
-                  Get an agent
+                  {waitlistMode ? 'Join copier waitlist' : 'Get an agent'}
                 </Link>
               </motion.div>
             </motion.article>

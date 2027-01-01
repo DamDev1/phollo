@@ -14,7 +14,7 @@ const phoneTrades = [
 
 const easeCurve = [0.22, 1, 0.36, 1] as const;
 
-export default function HeroSection() {
+export default function HeroSection({ waitlistMode = false }: { waitlistMode?: boolean }) {
   const { user, isAuthenticated, isLoading } = useAuth();
   const isLoggedIn = !isLoading && (isAuthenticated || !!user);
   const dashboardHref = user?.role === 'ADMIN' ? '/admin' : '/dashboard';
@@ -90,20 +90,38 @@ export default function HeroSection() {
           >
             <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }} className="w-full min-[400px]:w-auto">
               <Link
-                href={isLoggedIn ? dashboardHref : '/signup?role=COPIER'}
+                href={
+                  isLoggedIn
+                    ? dashboardHref
+                    : waitlistMode
+                      ? '/waitlist?role=COPIER'
+                      : '/signup?role=COPIER'
+                }
                 className="group inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#0D5C3B] px-6 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#0A4A2F] hover:shadow-md"
               >
-                <span>{isLoggedIn ? 'Open Dashboard' : 'Start copying'}</span>
+                <span>
+                  {isLoggedIn
+                    ? 'Open Dashboard'
+                    : waitlistMode
+                      ? 'Join waitlist'
+                      : 'Start copying'}
+                </span>
                 <ArrowRight aria-hidden="true" className="size-4 transition-transform duration-200 group-hover:translate-x-0.5" />
               </Link>
             </motion.div>
 
             <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }} className="w-full min-[400px]:w-auto">
               <Link
-                href={isLoggedIn ? dashboardHref : '/signup?role=TRADER'}
+                href={
+                  isLoggedIn
+                    ? dashboardHref
+                    : waitlistMode
+                      ? '/waitlist?role=TRADER'
+                      : '/signup?role=TRADER'
+                }
                 className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-[#D4CEC0] bg-white px-6 py-2.5 text-xs sm:text-sm font-bold text-[#111614] transition-colors hover:border-[#111614]/45 hover:shadow-sm"
               >
-                Become a leader
+                {waitlistMode ? 'Apply as leader' : 'Become a leader'}
               </Link>
             </motion.div>
           </motion.div>

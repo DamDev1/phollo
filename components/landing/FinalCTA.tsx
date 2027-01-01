@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import RevealOnScroll from './RevealOnScroll';
 
-export default function FinalCTA() {
+export default function FinalCTA({ waitlistMode = false }: { waitlistMode?: boolean }) {
   return (
     <section id="get-started" className="scroll-mt-20 bg-[#0D5C3B] py-16 sm:py-20">
       <RevealOnScroll>
@@ -24,10 +24,10 @@ export default function FinalCTA() {
           <div className="flex w-full flex-wrap items-center gap-3 md:w-auto">
             <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }} className="flex-1 min-[420px]:flex-initial">
               <Link
-                href="/signup?role=COPIER"
+                href={waitlistMode ? '/waitlist?role=COPIER' : '/signup?role=COPIER'}
                 className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-[#FACC15] px-6 py-2.5 text-xs sm:text-sm font-extrabold text-[#111614] transition-colors hover:bg-[#FDE047] hover:shadow-lg whitespace-nowrap"
               >
-                Start copying
+                {waitlistMode ? 'Join waitlist' : 'Start copying'}
               </Link>
             </motion.div>
             <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }} className="flex-1 min-[420px]:flex-initial">

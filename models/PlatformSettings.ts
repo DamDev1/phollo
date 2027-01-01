@@ -13,6 +13,8 @@ export interface IPlatformSettings extends Document {
   usdToNgnRate: number;
   syncAgentMonthlyPrice: number;
   maxAgentsPerUser: number;
+  waitlistModeEnabled?: boolean;
+  signupsDisabled?: boolean;
   announcementEnabled?: boolean;
   announcementTitle?: string;
   announcementMessage?: string;
@@ -34,6 +36,8 @@ const PlatformSettingsSchema = new Schema<IPlatformSettings>(
     usdToNgnRate: { type: Number, default: 1600, min: 100 },
     syncAgentMonthlyPrice: { type: Number, default: 10, min: 1, max: 500 },
     maxAgentsPerUser: { type: Number, default: 3, min: 1, max: 50 },
+    waitlistModeEnabled: { type: Boolean, default: false },
+    signupsDisabled: { type: Boolean, default: false },
     announcementEnabled: { type: Boolean, default: false },
     announcementTitle: { type: String, default: '', trim: true, maxlength: 120 },
     announcementMessage: { type: String, default: '', trim: true, maxlength: 500 },
@@ -50,7 +54,9 @@ const PlatformSettingsSchema = new Schema<IPlatformSettings>(
 if (
   mongoose.models.PlatformSettings &&
   (!mongoose.models.PlatformSettings.schema.path('announcementEnabled') ||
-    !mongoose.models.PlatformSettings.schema.path('maxAgentsPerUser'))
+    !mongoose.models.PlatformSettings.schema.path('maxAgentsPerUser') ||
+    !mongoose.models.PlatformSettings.schema.path('waitlistModeEnabled') ||
+    !mongoose.models.PlatformSettings.schema.path('signupsDisabled'))
 ) {
   delete mongoose.models.PlatformSettings;
 }
@@ -75,6 +81,8 @@ export async function getPlatformSettings(): Promise<PlatformSettingsConfig> {
         usdToNgnRate: 1600,
         syncAgentMonthlyPrice: 10,
         maxAgentsPerUser: 3,
+        waitlistModeEnabled: false,
+        signupsDisabled: false,
         announcementEnabled: false,
         announcementTitle: '',
         announcementMessage: '',
@@ -92,6 +100,8 @@ export async function getPlatformSettings(): Promise<PlatformSettingsConfig> {
       usdToNgnRate: doc.usdToNgnRate || 1600,
       syncAgentMonthlyPrice: doc.syncAgentMonthlyPrice ?? 10,
       maxAgentsPerUser: doc.maxAgentsPerUser ?? 3,
+      waitlistModeEnabled: Boolean(doc.waitlistModeEnabled),
+      signupsDisabled: Boolean(doc.signupsDisabled),
       announcementEnabled: Boolean(doc.announcementEnabled),
       announcementTitle: doc.announcementTitle || '',
       announcementMessage: doc.announcementMessage || '',
@@ -112,6 +122,8 @@ export async function getPlatformSettings(): Promise<PlatformSettingsConfig> {
       usdToNgnRate: 1600,
       syncAgentMonthlyPrice: 10,
       maxAgentsPerUser: 3,
+      waitlistModeEnabled: false,
+      signupsDisabled: false,
       announcementEnabled: false,
       announcementTitle: '',
       announcementMessage: '',
